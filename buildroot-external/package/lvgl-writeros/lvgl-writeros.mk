@@ -30,6 +30,8 @@ LVGL_WRITEROS_CONF_OPTS = \
 	-DLV_FETCH_DEPENDENCIES=OFF
 
 define LVGL_WRITEROS_INSTALL_FONT_NOTICES
+	$(INSTALL) -D -m 0644 $(@D)/LICENCE.txt \
+		$(TARGET_DIR)/usr/share/writeros/licenses/LVGL-MIT.txt
 	$(INSTALL) -D -m 0644 $(@D)/$(LVGL_WRITEROS_FONT_NOTICES)/Montserrat/OFL.txt \
 		$(TARGET_DIR)/usr/share/writeros/licenses/Montserrat-OFL.txt
 	$(INSTALL) -D -m 0644 $(@D)/$(LVGL_WRITEROS_FONT_NOTICES)/FontAwesome5/LICENSE.txt \

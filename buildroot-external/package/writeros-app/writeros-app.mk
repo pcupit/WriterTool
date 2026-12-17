@@ -21,6 +21,8 @@ define WRITEROS_APP_INSTALL_SAMPLE
 	$(INSTALL) -D -m 0644 $(BR2_EXTERNAL_WRITEROS_PATH)/../sample/book.json \
 		$(TARGET_DIR)/usr/share/writeros/sample-book.json
 	printf '%s\n' '$(WRITEROS_APP_VERSION)' > $(TARGET_DIR)/usr/share/writeros/version
+	$(INSTALL) -D -m 0644 $(@D)/LICENSE \
+		$(TARGET_DIR)/usr/share/writeros/licenses/WriterOS-MIT.txt
 	$(INSTALL) -D -m 0644 $(@D)/fonts/DejaVu-LICENSE.txt \
 		$(TARGET_DIR)/usr/share/writeros/licenses/DejaVu-LICENSE.txt
 	$(INSTALL) -d -m 0755 $(TARGET_DIR)/usr/share/writeros/fonts

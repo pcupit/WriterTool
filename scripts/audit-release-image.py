@@ -140,7 +140,8 @@ def inspect_partitions(parts, work, markers, host_tools):
     if actual_files != expected_files or any((bundled / file).read_bytes() != (generated / file).read_bytes()
                                               for file in expected_files):
         raise ValueError("The shipped BigTestBook differs from the generated fixture")
-    for filename in ("Montserrat-OFL.txt", "FontAwesome5-LICENSE.txt"):
+    for filename in ("WriterOS-MIT.txt", "LVGL-MIT.txt", "Montserrat-OFL.txt", "FontAwesome5-LICENSE.txt",
+                     "DejaVu-LICENSE.txt", "Literata-OFL.txt", "SourceSerif4-OFL.txt"):
         if not (share / "licenses" / filename).is_file():
             raise ValueError(f"Missing in-image licence notice {filename}")
     print("Shipped books match the committed sample and deterministic 200,000-word fixture")
