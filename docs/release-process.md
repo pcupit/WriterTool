@@ -9,7 +9,7 @@ The public release version follows `WRITEROS_APP_VERSION` in the Buildroot packa
 3. On x86-64 Linux run the host tests, clean build, and production audit.
 
 ```sh
-sh scripts/test-host.sh
+sh scripts/test-host.sh --ui
 sh scripts/build.sh --clean
 sh scripts/audit-image.sh
 sh scripts/package-release.sh

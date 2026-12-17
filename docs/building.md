@@ -25,7 +25,7 @@ sh scripts/build.sh --clean
 sh scripts/audit-image.sh
 ```
 
-The first build downloads the pinned sources and builds its cross-toolchain, kernel, userspace, application, and disk image. The application is built with the target toolchain. The host tests build their own native binaries with sanitizers and check the schema. [Source versions and hashes](../versions.lock)
+The first build downloads the pinned sources and builds its cross-toolchain, kernel, userspace, application, and disk image. The application is built with the target toolchain. The host tests build their own native binaries with sanitizers and check the schema. Use `sh scripts/test-host.sh --ui` to add the LVGL memory-framebuffer checks. [Source versions and hashes](../versions.lock)
 
 The script applies the production defconfig from `buildroot-external/configs`. `sh scripts/build.sh --dev --clean` selects the separate developer configuration with a serial console. Use the production configuration for public releases.
 
