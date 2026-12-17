@@ -5,7 +5,7 @@ The public release version follows `WRITEROS_APP_VERSION` in the Buildroot packa
 ## Prepare a candidate locally
 
 1. Update the versions and create `docs/releases/v<VERSION>.md`. Review the source diff, existing history where available, test fixtures, and screenshot contents for information that should stay private.
-2. Commit the reviewed source. Start from a clean Git worktree so the build can record the exact revision.
+2. Commit the reviewed source. Use a clean Git worktree on disk-backed Linux storage under a path without a personal account name. Some tool binaries retain build paths in diagnostic strings.
 3. On x86-64 Linux run the host tests, clean build, and production audit.
 
 ```sh
