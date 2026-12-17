@@ -8,6 +8,8 @@ Inside a book, the left pane becomes the **Organizer**. Expand a section or chap
 
 Use **Structure** or the Organizer’s context menu to add, rename, move, or edit summaries. Sections sit at book level, chapters under sections, and pages under chapters. Numbering follows the order of the manuscript. Select multiple entries for compatible cut, copy, and paste operations from **Edit**. Deleting an entry with children also removes those children after confirmation.
 
+For a new empty book, choose **Structure → Add Section**, then select that section and choose **Add Chapter**. Select the chapter and choose **Add Page**. You can leave item names blank and work with just the automatic numbering.
+
 ![Book library showing the two generated examples](screenshots/book-library.png)
 
 ## Editing and finding text

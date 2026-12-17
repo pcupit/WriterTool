@@ -9,6 +9,7 @@ import re
 import stat
 import struct
 import subprocess
+import sys
 import tempfile
 
 
@@ -127,6 +128,22 @@ def inspect_partitions(parts, work, markers, host_tools):
         if private_key.search(payload) or any(marker in payload.lower() for marker in markers):
             raise ValueError(f"Private key or build identifier detected in {relative}")
     print(f"Inspected {regular_files} regular system files. All account password fields are locked.")
+    project = Path(__file__).resolve().parents[1]
+    share = root / "usr/share/writeros"
+    if (share / "sample-book.json").read_bytes() != (project / "sample/book.json").read_bytes():
+        raise ValueError("The shipped sample book differs from the source sample")
+    generated = work / "expected-book"
+    subprocess.run([sys.executable, project / "scripts/generate-bigtestbook.py", generated], check=True)
+    bundled = share / "BigTestBook"
+    expected_files = {file.relative_to(generated) for file in generated.rglob("*") if file.is_file()}
+    actual_files = {file.relative_to(bundled) for file in bundled.rglob("*") if file.is_file()}
+    if actual_files != expected_files or any((bundled / file).read_bytes() != (generated / file).read_bytes()
+                                              for file in expected_files):
+        raise ValueError("The shipped BigTestBook differs from the generated fixture")
+    for filename in ("Montserrat-OFL.txt", "FontAwesome5-LICENSE.txt"):
+        if not (share / "licenses" / filename).is_file():
+            raise ValueError(f"Missing in-image licence notice {filename}")
+    print("Shipped books match the committed sample and deterministic 200,000-word fixture")
 
 
 def main():

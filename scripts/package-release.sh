@@ -47,8 +47,11 @@ sh scripts/audit-image.sh
 buildroot_archive="out/downloads/buildroot-$(sed -n 's/^buildroot.version=//p' versions.lock).tar.xz"
 buildroot_sha=$(sed -n 's/^buildroot.sha256=//p' versions.lock)
 printf '%s  %s\n' "$buildroot_sha" "$buildroot_archive" | sha256sum -c -
-test -d "$legal/sources" && test -d "$legal/host-sources"
-test -n "$(find "$legal/host-sources" -name 'gcc-*.tar.*' -print -quit)"
+if [ ! -d "$legal/sources" ] || [ ! -d "$legal/host-sources" ] ||
+    [ -z "$(find "$legal/host-sources" -name 'gcc-*.tar.*' -print -quit)" ]; then
+    echo "Buildroot package sources or GCC sources are missing." >&2
+    exit 2
+fi
 
 parent=out/public-release
 destination="$parent/$tag"
@@ -66,6 +69,11 @@ assets="$work/assets"
 xz --threads=2 -3 -c "$build.img" >"$assets/$stem-x86_64.img.xz"
 xz -t "$assets/$stem-x86_64.img.xz"
 raw_sha=$(cut -d ' ' -f 1 "$build.img.sha256")
+unpacked_sha=$(xz -dc "$assets/$stem-x86_64.img.xz" | sha256sum)
+if [ "${unpacked_sha%% *}" != "$raw_sha" ]; then
+    echo "The compressed image does not decode to the verified raw image." >&2
+    exit 1
+fi
 printf '%s  %s\n' "$raw_sha" "$stem-x86_64.img" >"$assets/$stem-image-SHA256.txt"
 cp "$notes" "$assets/$stem-release-notes.md"
 printf '\nSource commit `%s`\n' "$commit" >>"$assets/$stem-release-notes.md"
