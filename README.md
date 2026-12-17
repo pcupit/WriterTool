@@ -6,7 +6,7 @@ WriterOS is a lightweight, distraction-free operating system for authors and lon
 
 Inspired by traditional electronic word processors and modern manuscript management tools, WriterOS pairs a simple writing surface with an Organizer for books, sections, chapters, and pages. It is designed for quick startup, responsive editing, and modest hardware. Your manuscripts stay on local storage, and writing requires neither an account nor a subscription.
 
-[Download from GitHub Releases](../../releases/latest) · [Installation](docs/installation.md) · [User guide](docs/user-guide.md) · [Build from source](docs/building.md)
+[Download from WriterTool Releases](../../releases/latest) · [Installation](docs/installation.md) · [User guide](docs/user-guide.md) · [Build from source](docs/building.md)
 
 ![WriterOS with an expanded book Organizer and the first page of a fictional manuscript open in the editor](docs/screenshots/writing.png)
 

@@ -70,12 +70,13 @@ def run(*command):
     return subprocess.check_output(command, text=True)
 
 
-def inspect_partitions(parts, work, markers, host_tools):
+def inspect_partitions(parts, work, markers, host_tools, kernel_extractor):
     if host_tools:
         ntfsls = str(host_tools / "bin/ntfsls")
         mdir = str(host_tools / "bin/mdir")
+        mcopy = str(host_tools / "bin/mcopy")
     else:
-        ntfsls, mdir = "ntfsls", "mdir"
+        ntfsls, mdir, mcopy = "ntfsls", "mdir", "mcopy"
 
     data_entries = sorted(run(ntfsls, "-a", str(parts["WRITEROS_DATA"])).splitlines())
     if any(entry.strip() not in {"", ".", ".."} for entry in data_entries):
@@ -90,7 +91,18 @@ def inspect_partitions(parts, work, markers, host_tools):
     listed = {item.strip().removeprefix("::").lower() for item in fat_entries.splitlines()}
     if listed != expected:
         raise ValueError(f"Unexpected EFI entries: {listed ^ expected}")
+    if markers:
+        firmware_files = parts["WRITEROS_ESP"].read_bytes().lower()
+        if any(marker in firmware_files for marker in markers):
+            raise ValueError("Private build identifier detected in the EFI filesystem")
     print("EFI partition contains only the expected loader, configuration, and kernel")
+    if kernel_extractor:
+        kernel = work / "bzImage"
+        subprocess.run([mcopy, "-i", parts["WRITEROS_ESP"], "::/bzImage", kernel], check=True)
+        decoded = subprocess.check_output(["sh", kernel_extractor, kernel]).lower()
+        if any(marker in decoded for marker in markers):
+            raise ValueError("Private build identifier detected in the decompressed kernel")
+        print("Decompressed kernel checked for private build identifiers")
 
     root = work / "root"
     root.mkdir()
@@ -151,6 +163,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("--host-tools", type=Path, help="Buildroot host directory with ntfsls and mdir")
+    parser.add_argument("--kernel-extractor", type=Path, help="Linux scripts/extract-vmlinux for the built kernel")
     parser.add_argument("--private-marker", action="append", default=[], help="Additional identifier forbidden in the image")
     args = parser.parse_args()
     if args.image.is_symlink() or not args.image.is_file():
@@ -163,7 +176,7 @@ def main():
         origin, backup = gpt(disk, last_lba)
         if alternate != last_lba or origin != 1 or backup != primary:
             raise ValueError("Primary and backup GPT tables disagree")
-        inspect_partitions(extract(disk, primary, work), work, markers, args.host_tools)
+        inspect_partitions(extract(disk, primary, work), work, markers, args.host_tools, args.kernel_extractor)
 
 
 if __name__ == "__main__":

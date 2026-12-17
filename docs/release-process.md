@@ -26,7 +26,7 @@ The packager checks the build’s recorded commit and checksum. It produces the 
 These commands are for a new public GitHub repository. Run them after the author approves the source, release assets, and the target account. Replace `OWNER` with the approved GitHub account or organisation. Use an authenticated GitHub CLI session.
 
 ```sh
-repository=OWNER/WriterOS
+repository=OWNER/WriterTool
 version=v11.0.0
 assets="out/public-release/$version"
 

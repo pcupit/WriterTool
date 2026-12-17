@@ -15,7 +15,7 @@ sudo apt install build-essential bc binutils bzip2 ca-certificates cmake cpio cu
 
 For graphical QEMU on Ubuntu, also install `qemu-system-x86 qemu-system-gui ovmf`. Native Windows QEMU is another option for testing the finished image. On Windows, first install Ubuntu using `wsl --install -d Ubuntu` if needed, then run the Linux commands in Ubuntu. [Microsoft WSL installation guide](https://learn.microsoft.com/en-us/windows/wsl/install)
 
-Copy the HTTPS URL from the repository’s **Code** menu and use it in `git clone <repository-URL>`. Change into the clone and use `git checkout v11.0.0` for that release. The repository has no Git submodules.
+Copy the HTTPS URL from the **WriterTool** repository’s **Code** menu. Use it in `git clone <repository-URL>`, then run `cd WriterTool` and `git checkout v11.0.0` for that release. The repository has no Git submodules.
 
 ## Build and test
 

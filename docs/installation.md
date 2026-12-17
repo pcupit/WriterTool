@@ -2,7 +2,7 @@
 
 ## Download and verify
 
-Open the project’s [GitHub Releases](../../../releases/latest) and download the `WriterOS-v11.0.0-x86_64.img.xz` image and the matching `WriterOS-v11.0.0-SHA256SUMS.txt`. Release files use their own version in the name.
+Open [WriterTool Releases](../../../releases/latest) on GitHub and download the `WriterOS-v11.0.0-x86_64.img.xz` image and the matching `WriterOS-v11.0.0-SHA256SUMS.txt`. Release files use their own version in the name.
 
 Verify the compressed file before extracting it. On Windows, open PowerShell in the download folder and run:
 
