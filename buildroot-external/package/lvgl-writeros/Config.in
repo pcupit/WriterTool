@@ -1,0 +1,9 @@
+config BR2_PACKAGE_LVGL_WRITEROS
+	bool "LVGL 9.6 for WriterOS"
+	depends on BR2_USE_MMU
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_LIBDRM
+	help
+	  Pinned LVGL 9.6.0 with the direct DRM/KMS dumb-buffer backend.
+	  No SDL, X11, Wayland, GBM, EGL, or OpenGL backend is enabled.
+

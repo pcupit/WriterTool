@@ -1,0 +1,4 @@
+config BR2_PACKAGE_WRITEROS_NTFS_TOOLS
+	bool "WriterOS installer NTFS formatter"
+	help
+	  Format the book data volume during an explicitly confirmed install.

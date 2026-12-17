@@ -1,0 +1,17 @@
+config BR2_PACKAGE_WRITEROS_APP
+	bool "WriterOS graphical shell"
+	depends on BR2_USE_MMU
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on BR2_PACKAGE_HAS_UDEV
+	select BR2_PACKAGE_CJSON
+	select BR2_PACKAGE_LIBDRM
+	select BR2_PACKAGE_LIBINPUT
+	select BR2_PACKAGE_LVGL_WRITEROS
+	select BR2_PACKAGE_PCRE2
+	help
+	  Native C17 WriterOS shell, Organizer model, safe JSON persistence,
+	  direct DRM/KMS display, and libinput seat0 integration.
+
+comment "WriterOS needs udev and a toolchain with threads"
+	depends on !BR2_PACKAGE_HAS_UDEV || !BR2_TOOLCHAIN_HAS_THREADS
+

@@ -1,0 +1,4 @@
+config BR2_PACKAGE_HOST_WRITEROS_NTFS_TOOLS
+	bool "host NTFS formatter for WriterOS"
+	help
+	  Create the Windows-readable project partition in a regular image file.

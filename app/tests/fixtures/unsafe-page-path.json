@@ -1,0 +1,19 @@
+{
+  "format": "writeros-book",
+  "version": 1,
+  "project": {
+    "id": "2a5f8ee1-85c9-4d54-9cb2-6d9d0833a2a1",
+    "title": "Unsafe path",
+    "createdUtc": "2026-12-05T00:00:00Z",
+    "modifiedUtc": "2026-12-05T00:00:00Z",
+    "children": [
+      {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "type": "page",
+        "title": "Escape",
+        "contentFile": "../outside.md",
+        "children": []
+      }
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+Build only the C sources for the WriterOS DRM configuration.
+
+LVGL enables C++ by default for ThorVG, GLTF and the Arduino/display
+integrations. Those integrations are disabled in the WriterOS package.
+Keep the target toolchain and library C-only for this configuration.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -8,8 +8,8 @@
+     project(
+       lvgl
+-      LANGUAGES C CXX
++      LANGUAGES C
+       HOMEPAGE_URL https://github.com/lvgl/lvgl)
+   else()
+-    enable_language(C CXX)
++    enable_language(C)
+   endif()
+   if(NOT (CMAKE_C_COMPILER_ID STREQUAL "MSVC"))
+--- a/env_support/cmake/main.cmake
++++ b/env_support/cmake/main.cmake
+@@ -121,7 +121,6 @@
+ # Set sources used for LVGL components
+ file(GLOB_RECURSE SOURCES ${LVGL_ROOT_DIR}/src/*.c
+-                          ${LVGL_ROOT_DIR}/src/*.cpp
+                           ${LVGL_ROOT_DIR}/src/*.S)
+ file(GLOB_RECURSE EXAMPLE_SOURCES ${LVGL_ROOT_DIR}/examples/*.c)
+ file(GLOB_RECURSE DEMO_SOURCES ${LVGL_ROOT_DIR}/demos/*.c)
+ file(GLOB_RECURSE THORVG_SOURCES ${LVGL_ROOT_DIR}/src/libs/thorvg/*.cpp

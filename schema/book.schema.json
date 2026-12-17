@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://writeros.local/schema/book.schema.json",
+  "title": "WriterOS book structure",
+  "description": "Version 3 book structure. Node titles are editable names. Section, chapter, and page numbers are derived from child order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "project"
+  ],
+  "properties": {
+    "format": {
+      "const": "writeros-book"
+    },
+    "version": {
+      "const": 3
+    },
+    "project": {
+      "$ref": "#/$defs/project"
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "nodeTitle": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "contentFile": {
+      "type": "string",
+      "pattern": "^pages/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.md$"
+    },
+    "synopsis": {
+      "type": "string",
+      "maxLength": 1024
+    },
+    "editor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pageId", "cursor"],
+      "properties": {
+        "pageId": {"$ref": "#/$defs/uuid"},
+        "cursor": {"type": "integer", "minimum": 0, "maximum": 65536}
+      }
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "createdUtc",
+        "modifiedUtc",
+        "children"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "title": {
+          "$ref": "#/$defs/title"
+        },
+        "createdUtc": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "modifiedUtc": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "editor": {"$ref": "#/$defs/editor"},
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/section"
+          }
+        }
+      }
+    },
+    "section": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "title",
+        "children"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "type": {
+          "const": "section"
+        },
+        "synopsis": {"$ref": "#/$defs/synopsis"},
+        "title": {
+          "$ref": "#/$defs/nodeTitle"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/chapter"
+          }
+        }
+      }
+    },
+    "chapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "title",
+        "children"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "type": {
+          "const": "chapter"
+        },
+        "synopsis": {"$ref": "#/$defs/synopsis"},
+        "title": {
+          "$ref": "#/$defs/nodeTitle"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/page"
+          }
+        }
+      }
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "title",
+        "contentFile",
+        "children"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "type": {
+          "const": "page"
+        },
+        "synopsis": {"$ref": "#/$defs/synopsis"},
+        "title": {
+          "$ref": "#/$defs/nodeTitle"
+        },
+        "contentFile": {
+          "$ref": "#/$defs/contentFile"
+        },
+        "children": {
+          "type": "array",
+          "maxItems": 0
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+# Locally calculated from the pinned GitHub tag archive; see versions.lock.
+sha256  b20ee3acc1bba13c62d854f9ebd62e4c51e0b443b1e0225892e86442defa84df  lvgl-writeros-9.6.0.tar.gz
+sha256  27a80bd36832ab42d35ad60c08b2b230a807a9bc0d58e94ec1531543dc49cbe8  LICENCE.txt
+sha256  41f82bb4d24b304f30f7136bc47abdd083782e4265c984160f5649d1e78ea49c  scripts/generators/built_in_font/font_license/Montserrat/OFL.txt
+sha256  de784a808496d49f5f80dd9d1d6e9a51cff712cfbc339e7c25155631ae3cdb5d  scripts/generators/built_in_font/font_license/FontAwesome5/LICENSE.txt
+

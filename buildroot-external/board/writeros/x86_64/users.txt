@@ -1,0 +1,2 @@
+writeros -1 writeros -1 ! /data /bin/sh input,video,audio WriterOS_appliance
+

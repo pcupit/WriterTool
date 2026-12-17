@@ -1,0 +1,82 @@
+{
+  "format": "writeros-book",
+  "version": 3,
+  "project": {
+    "id": "2a5f8ee1-85c9-4d54-9cb2-6d9d0833a2a1",
+    "title": "My Book",
+    "createdUtc": "2026-12-05T00:00:00Z",
+    "modifiedUtc": "2026-12-05T00:00:00Z",
+    "children": [
+      {
+        "id": "1fa788fc-b76f-49fd-8aaf-0b6b8dc59602",
+        "type": "section",
+        "title": "Part One",
+        "children": [
+          {
+            "id": "d1b753d8-1180-46e3-88c3-ffce1d93a3e4",
+            "type": "chapter",
+            "title": "Arrival",
+            "children": [
+              {
+                "id": "c3ee1b21-f4ba-4d2c-8522-983cfbe67bb5",
+                "type": "page",
+                "title": "",
+                "contentFile": "pages/c3ee1b21-f4ba-4d2c-8522-983cfbe67bb5.md",
+                "children": []
+              },
+              {
+                "id": "64d72356-cc02-4e28-9b98-2fb18d5a4c6a",
+                "type": "page",
+                "title": "",
+                "contentFile": "pages/64d72356-cc02-4e28-9b98-2fb18d5a4c6a.md",
+                "children": []
+              }
+            ]
+          },
+          {
+            "id": "af0bc45f-7f6e-44e3-a5dc-6301490c5bfd",
+            "type": "chapter",
+            "title": "The Letter",
+            "children": [
+              {
+                "id": "58f4124c-9029-4123-8f7c-920acdd15e3c",
+                "type": "page",
+                "title": "",
+                "contentFile": "pages/58f4124c-9029-4123-8f7c-920acdd15e3c.md",
+                "children": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "d4f60e7b-3501-437f-b159-e00ac482bcd0",
+        "type": "section",
+        "title": "Part Two",
+        "children": [
+          {
+            "id": "3a7d8121-c4fa-43bc-8125-322a57ea8b40",
+            "type": "chapter",
+            "title": "Turning Back",
+            "children": [
+              {
+                "id": "b1a456a7-e8cc-4d3e-9b87-813cc8e1aa21",
+                "type": "page",
+                "title": "",
+                "contentFile": "pages/b1a456a7-e8cc-4d3e-9b87-813cc8e1aa21.md",
+                "children": []
+              },
+              {
+                "id": "7425eb83-1ba6-4c53-a804-69dd78212bf4",
+                "type": "page",
+                "title": "",
+                "contentFile": "pages/7425eb83-1ba6-4c53-a804-69dd78212bf4.md",
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

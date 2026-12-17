@@ -1,0 +1,40 @@
+#!/bin/sh
+
+. /usr/libexec/writeros-storage.sh
+if writeros_boot_option writeros.install=1; then
+    exec /usr/sbin/writeros-install </dev/tty1 >/dev/tty1 2>&1
+fi
+if ! writeros_boot_option writeros.recovery=1 && grep -q ' /data ntfs3 rw,' /proc/mounts; then
+    /usr/sbin/writeros-usb &
+fi
+
+log=/dev/console
+[ -c /dev/ttyS0 ] && log=/dev/ttyS0
+failures=0
+
+while :; do
+    started=$(date +%s)
+    echo "writeros-supervisor: starting WriterOS" >"$log"
+    HOME=/data USER=writeros LOGNAME=writeros \
+        /usr/libexec/writeros-console \
+        >"$log" 2>&1
+    status=$?
+    if [ "$status" -eq 42 ]; then
+        echo "writeros-supervisor: requesting orderly power off" >"$log"
+        # BusyBox init unmounts /data and syncs before powering off.
+        if /sbin/poweroff -n; then
+            # Remain alive so init cannot respawn the UI during shutdown.
+            while :; do sleep 60; done
+        fi
+        echo "writeros-supervisor: power off request failed" >"$log"
+    fi
+    stopped=$(date +%s)
+    runtime=$((stopped - started))
+    [ "$runtime" -ge 30 ] && failures=0
+    failures=$((failures + 1))
+    delay=2
+    [ "$failures" -ge 5 ] && delay=10
+    echo "writeros-supervisor: exit $status after ${runtime}s; restart in ${delay}s" >"$log"
+    sleep "$delay"
+done
+

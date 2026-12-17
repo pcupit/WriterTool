@@ -1,0 +1,55 @@
+#!/bin/sh
+
+log=/dev/console
+[ -c /dev/ttyS0 ] && log=/dev/ttyS0
+
+. /usr/libexec/writeros-storage.sh
+
+case "$1" in
+    start)
+        if writeros_boot_option writeros.install=1; then
+            exit 0
+        fi
+        for control in /sys/class/backlight/*/brightness; do
+            [ -f "$control" ] || continue
+            chown root:video "$control" && chmod 0664 "$control"
+        done
+        root_partition=$(writeros_root_partition) || root_partition=
+        device=
+        if [ -n "$root_partition" ]; then
+            device=$(writeros_partition "${root_partition%/*}" WRITEROS_DATA) || device=
+        fi
+        if [ -z "$device" ] || [ ! -b "$device" ]; then
+            echo "WriterOS: no data partition on the system disk" >"$log"
+            exit 1
+        fi
+        options="nodev,nosuid,noexec,noatime,windows_names,iocharset=utf8,uid=$(id -u writeros),gid=$(id -g writeros),dmask=0077,fmask=0177"
+        if writeros_boot_option writeros.recovery=1; then
+            if blockdev --setro "$device" && mount -t ntfs3 -o "ro,$options" "$device" /data 2>"$log"; then
+                echo "WriterOS: recovery mounted data read-only from $device" >"$log"
+                exit 0
+            fi
+            echo "WriterOS: recovery could not mount $device read-only" >"$log"
+            exit 1
+        fi
+        if ! mount -t ntfs3 -o "rw,$options" "$device" /data 2>"$log"; then
+            if ! mount -t ntfs3 -o "ro,$options" "$device" /data 2>"$log"; then
+                echo "WriterOS: failed to mount $device at /data" >"$log"
+                exit 1
+            fi
+            echo "WriterOS: data mounted read-only from $device" >"$log"
+            exit 0
+        fi
+        echo "WriterOS: data mounted from $device" >"$log"
+        ;;
+    stop)
+        if grep -q ' /data ' /proc/mounts; then
+            if umount /data 2>"$log"; then
+                echo "WriterOS: data unmounted" >"$log"
+            else
+                echo "WriterOS: data unmount failed; init will retry" >"$log"
+            fi
+        fi
+        ;;
+esac
+

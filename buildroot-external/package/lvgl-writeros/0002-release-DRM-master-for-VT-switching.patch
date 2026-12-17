@@ -1,0 +1,89 @@
+Release DRM master on VT handoff and perform a full modeset on return.
+
+--- a/include/lvgl/drivers/display/lv_linux_drm.h
++++ b/include/lvgl/drivers/display/lv_linux_drm.h
+@@ -82,6 +82,10 @@
+  */
+ char * lv_linux_drm_find_device_path(void);
+ 
++/* Suspend or resume the dumb-buffer display on the LVGL thread. */
++lv_result_t lv_linux_drm_suspend(lv_display_t * disp);
++lv_result_t lv_linux_drm_resume(lv_display_t * disp);
++
+ /**
+  * Set a callback function for custom DRM mode selection to override the default mode selection behavior
+  *
+--- a/src/drivers/display/drm/lv_linux_drm.c
++++ b/src/drivers/display/drm/lv_linux_drm.c
+@@ -63,6 +63,7 @@
+     uint32_t blob_id;
+     drmModeCrtc * saved_crtc;
+     drmModeAtomicReq * req;
++    bool modeset_done;
+     drmEventContext drm_event_ctx;
+     drmModePlane * plane;
+     drmModeCrtc * crtc;
+@@ -442,7 +443,6 @@
+ static int drm_dmabuf_set_plane(drm_dev_t * drm_dev, drm_buffer_t * buf)
+ {
+     int ret;
+-    static int first = 1;
+     uint32_t flags = DRM_MODE_PAGE_FLIP_EVENT | DRM_MODE_ATOMIC_NONBLOCK;
+ 
+ #if LV_USE_LINUX_DRM_GBM_BUFFERS
+@@ -459,7 +459,7 @@
+     drm_dev->req = drmModeAtomicAlloc();
+ 
+     /* On first Atomic commit, do a modeset */
+-    if(first) {
++    if(!drm_dev->modeset_done) {
+         drm_add_conn_property(drm_dev, "CRTC_ID", drm_dev->crtc_id);
+ 
+         drm_add_crtc_property(drm_dev, "MODE_ID", drm_dev->blob_id);
+@@ -467,7 +467,6 @@
+ 
+         flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
+ 
+-        first = 0;
+     }
+ 
+     drm_add_plane_property(drm_dev, "FB_ID", buf->fb_handle);
+@@ -485,9 +484,11 @@
+     if(ret) {
+         LV_LOG_ERROR("drmModeAtomicCommit failed: %s (%d)", strerror(errno), errno);
+         drmModeAtomicFree(drm_dev->req);
++        drm_dev->req = NULL;
+         return ret;
+     }
+ 
++    drm_dev->modeset_done = true;
+     return 0;
+ }
+ 
+@@ -1063,6 +1064,26 @@
+     }
+ }
+ 
++lv_result_t lv_linux_drm_suspend(lv_display_t * disp)
++{
++    drm_dev_t * drm_dev = lv_display_get_driver_data(disp);
++    drm_flush_wait(disp);
++    if(drm_dev->req != NULL || drmDropMaster(drm_dev->fd) != 0) return LV_RESULT_INVALID;
++    lv_display_flush_ready(disp);
++    lv_timer_pause(lv_display_get_refr_timer(disp));
++    return LV_RESULT_OK;
++}
++
++lv_result_t lv_linux_drm_resume(lv_display_t * disp)
++{
++    drm_dev_t * drm_dev = lv_display_get_driver_data(disp);
++    if(drmSetMaster(drm_dev->fd) != 0) return LV_RESULT_INVALID;
++    drm_dev->modeset_done = false;
++    lv_obj_invalidate(lv_display_get_screen_active(disp));
++    lv_timer_resume(lv_display_get_refr_timer(disp));
++    return LV_RESULT_OK;
++}
++
+ static void drm_flush(lv_display_t * disp, const lv_area_t * area, uint8_t * px_map)
+ {
+     if(!lv_display_flush_is_last(disp)) return;

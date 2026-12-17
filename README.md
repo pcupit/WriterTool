@@ -1,0 +1,52 @@
+# WriterOS
+
+**Turn an old laptop into a dedicated writing machine.**
+
+WriterOS is a lightweight, distraction-free operating system for authors and long-form writing. It boots directly into a writing environment that makes the manuscript the primary purpose of the computer.
+
+Inspired by traditional electronic word processors and modern manuscript management tools, WriterOS pairs a simple writing surface with an Organizer for books, sections, chapters, and pages. It is designed for quick startup, responsive editing, and modest hardware. Your manuscripts stay on local storage, and writing requires neither an account nor a subscription.
+
+[Download from GitHub Releases](../../releases/latest) · [Installation](docs/installation.md) · [User guide](docs/user-guide.md) · [Build from source](docs/building.md)
+
+![WriterOS with an expanded book Organizer and the first page of a fictional manuscript open in the editor](docs/screenshots/writing.png)
+
+## What you can do
+
+- Work on several books and organise each into sections, chapters, and pages. Reorder or move items, select several at once, and add summaries.
+- Write in a plain-text editor with configurable fonts, word counts, Markdown preview, and page or book search and replace.
+- Return to the saved page and caret. Use autosave, recoverable drafts, and per-book snapshots.
+- Export the open book as Markdown, HTML, Word (`.docx`), or a ZIP archive. Save to another USB drive or WriterOS storage.
+- Use a focus timer with a bell or open an offline Linux command shell.
+
+| Writing preferences | Export the open book |
+| --- | --- |
+| ![View menu with font and preview controls](docs/screenshots/editor-settings.png) | ![File menu with Markdown, HTML, Word, and ZIP exports](docs/screenshots/export-menu.png) |
+
+## Try it from USB
+
+1. Download the `.img.xz` and checksum file from [GitHub Releases](../../releases/latest).
+2. Verify the checksum and extract the `.img`. Use an image writer to write it to a spare USB drive of **1 GB or larger**. **This erases the selected USB drive.** [Step-by-step instructions](docs/installation.md)
+3. Plug it into the laptop, open its one-time firmware boot menu, and choose the **UEFI** USB entry. Leave **Try WriterOS from USB** selected.
+4. Open the sample book or create one from **Book → Create**. Save with **Ctrl+S** and shut down from **File → Shut down** before removing the USB.
+
+The image targets **64-bit Intel or AMD PCs with 64-bit UEFI**. It uses an unsigned bootloader. USB use saves books back to the WriterOS USB. An optional internal installation erases the selected drive. Earlier builds ran on the Lenovo ThinkPad 11e. See the validation record for the current release. [Hardware and compatibility](docs/hardware-compatibility.md)
+
+## For developers
+
+WriterOS uses Buildroot 2025.02.20, Linux 6.12.120, and an LVGL 9.6.0 application written in C17. Build on x86-64 Linux or Ubuntu under WSL2. From a clone, after installing the prerequisites, run:
+
+```sh
+sh scripts/test-host.sh
+sh scripts/build.sh --clean
+sh scripts/audit-image.sh
+```
+
+[Build guide](docs/building.md) · [Architecture](docs/architecture.md) · [File formats](docs/file-formats.md) · [Troubleshooting](docs/troubleshooting.md) · [Release process](docs/release-process.md)
+
+## Project status
+
+The first public release line is **11.0.0**, following the existing milestone versions. WriterOS is under active development and hardware coverage is limited. Keep a separate copy of important work. The [changelog](CHANGELOG.md) distinguishes shipped capabilities from the [roadmap](ROADMAP.md).
+
+Use [GitHub Issues](../../issues) to report a defect with the WriterOS version, computer model, and steps to reproduce it. Use a sample book when attaching evidence. For development changes, see [Contributing](CONTRIBUTING.md).
+
+WriterOS application code uses the [MIT licence](LICENSE). The Linux image bundles software, fonts, and other resources under their own terms. [Third-party notices](THIRD_PARTY_NOTICES.md)

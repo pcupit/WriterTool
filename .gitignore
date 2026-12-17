@@ -1,0 +1,41 @@
+# WriterOS generated output and downloaded sources
+/out/
+/buildroot-[0-9]*/
+/dl/
+
+# Build systems
+/app/build/
+/app/build-*/
+CMakeFiles/
+CMakeCache.txt
+CTestTestfile.cmake
+cmake_install.cmake
+Makefile
+compile_commands.json
+
+# Generated images, firmware state, logs, and test evidence
+*.img
+*.img.xz
+*.raw
+*.qcow2
+OVMF_VARS*.fd
+*.log
+*.trace
+Testing/
+
+# Editors and operating systems
+.vscode/
+.idea/
+.vs/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local credentials and Python caches
+.env
+.env.*
+__pycache__/
+*.py[cod]
+
