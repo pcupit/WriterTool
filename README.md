@@ -1,10 +1,14 @@
 # WriterOS
 
-**Turn an old laptop into a dedicated writing machine.**
+**Use an old laptop as a distraction free writing tool.**
 
-WriterOS is a lightweight, distraction-free operating system for authors and long-form writing. It boots directly into a writing environment that makes the manuscript the primary purpose of the computer.
+This project is in part an experiment in using Codex / AI to to create a useful system, and also a cheap way to get a dedicated writing tool; this introductory text is the only part of this project that is written soley by me.
 
-Inspired by traditional electronic word processors and modern manuscript management tools, WriterOS pairs a simple writing surface with an Organizer for books, sections, chapters, and pages. It is designed for quick startup, responsive editing, and modest hardware. Your manuscripts stay on local storage, and writing requires neither an account nor a subscription.
+My hope is that this is a better (or at least more cost effective) tool than the dedicated hardware devices available, and is more usable from the perspective of lowering distraction than running a writing app on a full operating system. I think that many cheap second-hand laptops should be able to easily run this writing app and its linux host, I personally bought a Thinkpad 11e (~70 $AUS shipped in 2026).
+
+The OS boots into the app at the place where you were last editing (although I think it might need some security), there is no windowing, networking, apps or other distractions. It is possible to drop down into a bash shell if required, there is a structure editor and ways to export books in different formats and to copy to an external USB.  It can be run from USB or installed on the local hard drive.
+
+  
 
 [Download from WriterTool Releases](../../releases/latest) · [Installation](docs/installation.md) · [User guide](docs/user-guide.md) · [Build from source](docs/building.md)
 
