@@ -1,87 +1,50 @@
 # Instructions for Codex agents
 
-## Mission
+These instructions guide work on WriterTool, the source repository for WriterOS.
 
-Implement WriterOS Milestone 1 exactly as described by the repository specifications. Produce a small, reproducible x86_64 UEFI Buildroot image that boots directly to the WriterOS graphical shell.
+## Working in this checkout
 
-The documents are authoritative in this order when they conflict:
+- Develop and test in this checkout. Follow the [development guide](docs/developing.md) for branches and pull requests.
+- Keep private manuscripts, credentials, and local notes out of commits. Publish changes when requested and follow the [release process](docs/release-process.md) for tagged images and release assets.
 
-1. explicit instructions in the current user request;
-2. `AGENTS.md`;
-3. `REQUIREMENTS.md` and `MILESTONE_01.md`;
-4. `ARCHITECTURE.md` and `docs/UI_SPEC.md`;
-5. `ROADMAP.md`.
+## Current baseline and scope
 
-Stop and report a conflict instead of quietly choosing a different product direction.
+WriterOS v11.0.0 is the public baseline. It is an offline writing appliance with a book library, Organizer, plain-text editor, search and replace, snapshots, a Pomodoro timer, and a separate Linux command shell. The open book can be exported as Markdown, HTML, Word (`.docx`), or ZIP. Boot from USB remains the default, with an explicit option to install to an internal drive.
 
-## Before changing anything
+- Follow the current user request and use the implementation to verify existing behavior. See [current architecture](docs/architecture.md), [file formats](docs/file-formats.md), [user guide](docs/user-guide.md), [changelog](CHANGELOG.md), and [v11.0.0 release notes](docs/releases/v11.0.0.md).
+- Treat `MILESTONE_01.md`, `REQUIREMENTS.md`, the root `ARCHITECTURE.md`, and `docs/UI_SPEC.md` as historical when they describe the initial implementation. Use `ROADMAP.md` for planning and implement only the requested scope.
+- Before editing, inspect the affected files and the applicable workspace or checkout status. Preserve existing user changes. Report material conflicts or compatibility risks before changing behavior outside the request.
 
-1. Inspect the complete repository, including hidden files and version-control status.
-2. Preserve all existing work. Never delete, reset, overwrite, or mass-format unrelated files without explicit confirmation.
-3. If pre-existing implementation conflicts with this fresh architecture, describe the conflict and propose a reversible archive or migration; do not perform it without approval.
-4. Read every specification file in this package before implementation.
-5. Record the detected build host and the available QEMU/OVMF paths. Do not assume Windows commands can build Buildroot directly.
+## Architecture and data invariants
 
-## Non-negotiable design constraints
-
-- Use a Buildroot `br2-external` tree; do not modify a downloaded Buildroot source tree.
-- The target application is native C17 using LVGL 9.6.x and direct DRM/KMS.
-- Do not add Electron, a browser engine, Python, Qt, GTK, SDL, X11, Wayland, or a desktop/compositor to the production image.
-- BusyBox provides init/base tools. systemd is not permitted.
-- The production configuration contains no network interface configuration, network services, SSH, remote telemetry, or update client. Prefer a kernel with the network stack disabled if Buildroot dependencies permit it.
-- The UI thread is the only code that calls LVGL. Input and persistence code communicate through explicit application interfaces.
-- The model owns the book structure; LVGL objects are a rendered view and never the source of truth.
-- Every node ID is a UUIDv4 generated once and preserved across rename, reorder, save, and reload.
-- Child order is the JSON array order. Do not add a second order field.
-- Pages have no children. Only `section` and `chapter` nodes may contain child nodes.
-- Safe saves must use a temporary file in the destination directory, `fsync`, atomic rename, and directory `fsync`; never write the primary JSON in place.
-
-## Scope discipline
-
-Milestone 1 includes Organizer add, rename, same-parent move-up/move-down, confirmed recursive delete, explicit save, and reload. It does not include document text editing, rich text, Markdown rendering, drag-and-drop, cross-parent moves, tabs, search, spellcheck, project selection, cloud sync, or auto-update.
-
-If a required feature threatens the bootable vertical slice, implement the simplest correct keyboard/menu interaction described in `docs/UI_SPEC.md`. Do not substitute a more ambitious framework.
+- Build for x86-64 with 64-bit UEFI using the checked-in `buildroot-external/` tree. The v11.0.0 pins are Buildroot 2025.02.20, Linux 6.12.120, and LVGL 9.6.0. Read `versions.lock` and the defconfigs for the actual pins when building later versions. Apply changes through the external tree and its patches.
+- Keep the GUI native C17 with LVGL and direct DRM/KMS. The UI thread owns LVGL. The model owns the book tree, and background work communicates with the UI through application interfaces. Keep the production image free of desktop sessions, display servers, and browser engines.
+- Keep BusyBox init and eudev for startup. Bash, Python 3, GNU and upstream CLI tools are intentional parts of the production image. Python also supports Word and ZIP export. Preserve the unprivileged shell's separate virtual terminal and restore display, input, and editing state when returning to WriterOS.
+- Keep WriterOS offline. Preserve local Unix-domain sockets and device discovery while keeping IPv4, IPv6, network interfaces and services, telemetry, and update clients out of the production image.
+- Store books on the Windows-readable NTFS volume mounted at `/data`. The current layout is `/data/Books/<book>/book.json`, UTF-8 page files in `pages/`, and snapshots in `Snapshots/`. Global preferences and the last-open book live in `/data/settings.json`. Preserve the on-disk format and existing books when changing related features unless the user explicitly requests a format change.
+- Preserve the section → chapter → page hierarchy, stable UUIDv4 identities, and JSON array ordering. Derive display numbering from tree order. Validate both the schema and the model's semantic rules.
+- Use the existing safe-save and recovery paths. For atomic saves, write a temporary file in the destination directory, flush and `fsync` it, rename it atomically, and `fsync` the directory. Preserve recovery data and the checks for externally edited manuscripts.
 
 ## Repository and generated files
 
-- Commit source, Buildroot defconfigs, kernel/BusyBox configs, package recipes, rootfs overlay, schemas, tests, scripts, and documentation.
-- Do not commit the Buildroot source checkout, download cache, toolchain, build output, disk images, OVMF variable copies, test logs, or IDE metadata.
-- Put generated content beneath `out/` or another ignored directory.
-- Keep the sample book at `sample/book.json`; install a copy to `/usr/share/writeros/sample-book.json` and seed `/data/book.json` only when absent.
-- Use `apply_patch` or small, reviewable edits. Keep unrelated formatting untouched.
+- Track source, configurations, recipes, patches, overlays, schemas, tests, scripts, and documentation. Keep downloaded source, dependency caches, toolchains, build outputs, disk images, OVMF variable copies, test logs, and IDE metadata out of Git.
+- Put generated content under `out/` or another ignored directory. Use the included sample book and generated BigTestBook for testing. Keep edits small and preserve unrelated formatting.
 
-## Required implementation checkpoints
+## Build and test
 
-1. Host model/schema tests pass before UI wiring.
-2. Host persistence failure/recovery tests pass before target integration.
-3. Host UI preview may use SDL only as a development target; production linkage must prove SDL absent.
-4. A clean Buildroot build succeeds from the pinned source.
-5. QEMU/OVMF boots with `-nic none` and reaches the shell.
-6. Pointer, keyboard, menu, tree mutations, save, reboot, and reload are exercised in QEMU.
-7. Production image inspection shows no desktop or networking packages/services.
-8. Hardware results are reported as untested until run on the named ThinkPad 11e.
-
-## Testing and evidence
-
-Run the checks in `TEST_PLAN.md`. Report commands, exit status, key versions, image path/size, boot time, and any skipped test with a reason. A visual claim needs a screenshot or an explicit manual observation. Do not claim hardware validation from QEMU results.
-
-Treat compiler warnings as errors for WriterOS-owned code in CI/host tests. Run sanitizers for host unit tests when supported. Validate both the schema and application semantic rules.
+- Follow the [build guide](docs/building.md). Build in Linux or Ubuntu on WSL2. Keep the Buildroot source, output, and download and compiler caches on the Linux filesystem. Keep ccache enabled. Use the production defconfig for release images.
+- Match the build to the change. After an initial Buildroot build, use `sh scripts/build.sh --app-only` for an application compile check or `sh scripts/build.sh --app` to rebuild the app and regenerate an image. Use `sh scripts/build.sh --clean` for dependency and kernel changes or release verification.
+- Run the relevant checks in [TEST_PLAN.md](TEST_PLAN.md). Use `sh scripts/test-host.sh` for core, persistence, and schema checks and `sh scripts/test-host.sh --ui` for the LVGL framebuffer suite. Keep warnings as errors for WriterOS-owned host code and run sanitizers where supported. Use `sh scripts/audit-image.sh` when validating a production image.
+- For boot, hardware integration, or release changes, test a disposable image with the included QEMU/OVMF runners and `-nic none`. Cover the affected workflows. Release validation includes USB boot, virtual internal installation, input, book editing and Organizer changes, save and reboot persistence, export, shutdown, and a generated large book.
+- Use the [ThinkPad 11e checklist](docs/MILESTONE_11.md#thinkpad-11e-checklist) for the v11 hardware and Microsoft Word checks. Report QEMU, physical hardware, and desktop Word results separately. Record which image and hardware were actually tested. Support visual claims with a screenshot or a direct observation.
 
 ## Safety
 
-- Never invoke `dd`, raw-device writes, partitioning tools on physical devices, USB imaging tools, firmware update tools, or host boot-entry changes.
-- `scripts/run-qemu.sh` must accept only a regular image file below the repository output directory and reject block devices.
+- Never invoke `dd` on the host, write or partition a physical storage device, run USB imaging or firmware update tools, or change host boot entries. Exercise the internal installer only against disposable virtual disks in QEMU.
+- Keep both QEMU runners restricted to regular image files under the repository output directory. Keep QEMU networking disabled.
 - Do not use `sudo` automatically. List missing packages for the user instead.
-- Do not enable QEMU networking.
 - Do not weaken host security controls or firmware configuration.
 
 ## Completion report
 
-At handoff, state:
-
-- what was created or changed;
-- what tests passed, failed, or were not run;
-- exact output image names and locations;
-- source/version pins and hashes;
-- remaining assumptions or blockers;
-- whether ThinkPad 11e hardware was actually tested.
+State what changed, the checks run and their results, and any blockers or checks still pending. For an image or release, include the source revision, version and pins, exact artifact paths, image size and SHA-256, and boot time when measured. Identify any physical hardware testing explicitly.
