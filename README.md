@@ -41,7 +41,7 @@ sh scripts/build.sh --clean
 sh scripts/audit-image.sh
 ```
 
-[Build guide](docs/building.md) · [Architecture](docs/architecture.md) · [File formats](docs/file-formats.md) · [Troubleshooting](docs/troubleshooting.md) · [Release process](docs/release-process.md)
+[Build guide](docs/building.md) · [Local development and GitHub](docs/developing.md) · [Architecture](docs/architecture.md) · [File formats](docs/file-formats.md) · [Troubleshooting](docs/troubleshooting.md) · [Release process](docs/release-process.md)
 
 ## Project status
 

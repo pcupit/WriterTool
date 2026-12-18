@@ -2,7 +2,7 @@
 
 ## Host and prerequisites
 
-Use an x86-64 Linux system. Ubuntu on WSL2 works on Windows. Keep the checkout and build output on a Linux filesystem, for example under `~/src` in WSL, so permissions, symbolic links, and filenames behave correctly. Buildroot does not run directly in Windows PowerShell.
+Use an x86-64 Linux system. Ubuntu on WSL2 works on Windows. Keep the checkout, Buildroot output, download cache, and compiler cache on disk-backed Linux storage, for example under `~/src` in WSL. Open the finished image or copy it to Windows after the build. Check unfamiliar paths with `findmnt -T <path>`. Buildroot does not run directly in Windows PowerShell.
 
 Plan for at least **35 GiB of free Linux filesystem space** and **8 GiB of available RAM** for a clean build. These are planning figures for the build host. Extra disk space is useful when retaining both the raw image and the source bundle. On a host with less memory, use fewer parallel jobs.
 
@@ -39,7 +39,19 @@ The script applies the production defconfig from `buildroot-external/configs`. `
 | Host tests | `out/host-build-linux/` |
 | Compressed GitHub release assets | `out/public-release/v11.0.0/` |
 
-After changing the application, run `sh scripts/build.sh --app` to resynchronise its local package and regenerate the image with the existing toolchain. Use `--clean` after changing a package or kernel pin or to verify a tagged source release. Use `sh scripts/build.sh --jobs 2 --clean` if memory is constrained. To explore options after configuring, run `make -C out/buildroot-output menuconfig`. Record permanent changes in the corresponding checked-in defconfig or board configuration.
+After a completed build, choose the shortest command that produces what you need:
+
+| Command | Output |
+| --- | --- |
+| `sh scripts/build.sh --app-only` | Resynchronises and rebuilds the changed application sources and installs WriterOS into the existing target tree. Use this for a compile check. |
+| `sh scripts/build.sh --app` | Rebuilds the application, then regenerates the bootable image and release metadata. Use this for QEMU or a new USB test image. |
+| `sh scripts/build.sh --clean` | Builds the cross-toolchain, kernel, userspace, and image from a fresh Buildroot output directory. Use this for dependency or kernel changes and release verification. |
+
+If you change the WriterOS Buildroot package recipe and need CMake reconfiguration, run `make -C out/buildroot-output writeros-app-reconfigure` before regenerating the image. If you remove or rename files and need to clear old staged application sources, use `make -C out/buildroot-output writeros-app-dirclean` followed by `sh scripts/build.sh --app`.
+
+Both defconfigs enable ccache. The compiler cache lives in `~/.buildroot-ccache` by default and survives `--clean`. You can set `BR2_CCACHE_DIR` to another directory on the Linux filesystem. Check hit and miss counts with `make -C out/buildroot-output ccache-stats`. Use the same cache directory for the stats command if you override it. [Buildroot compiler cache and package rebuilds](https://buildroot.org/downloads/manual/manual.html)
+
+Use `sh scripts/build.sh --jobs 2 --clean` if memory is constrained. To explore options after configuring, run `make -C out/buildroot-output menuconfig`. Record permanent changes in the corresponding checked-in defconfig or board configuration.
 
 ## QEMU
 

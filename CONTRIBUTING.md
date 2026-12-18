@@ -9,4 +9,4 @@ For code or documentation changes:
 3. Run `sh scripts/test-host.sh` for core changes, and test boot, input, saving, and shutdown in offline QEMU for image changes. List any hardware tests you performed separately.
 4. Submit a pull request with the reasoning, commands run, and results. Include the applicable third-party notice for new assets or dependencies.
 
-Keep build output, disk images, dependency caches, and personal files out of commits. Leave physical drive tests to the reviewer or hardware owner. [Build guide](docs/building.md) · [Test plan](TEST_PLAN.md) · [Licence](LICENSE)
+Keep build output, disk images, dependency caches, and personal files out of commits. Leave physical drive tests to the reviewer or hardware owner. [Local development and GitHub workflow](docs/developing.md) · [Build guide](docs/building.md) · [Test plan](TEST_PLAN.md) · [Licence](LICENSE)

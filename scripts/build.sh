@@ -4,27 +4,27 @@ set -eu
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 variant=production
 clean=false
-app_only=false
+app_mode=
 jobs=${WRITEROS_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '2')}
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --dev) variant=development ;;
         --clean) clean=true ;;
-        --app) app_only=true ;;
+        --app|--app-only) app_mode=$1 ;;
         --jobs)
             shift
             jobs=${1:-0}
             ;;
-        *) echo "usage: $0 [--dev] [--clean | --app] [--jobs N]" >&2; exit 2 ;;
+        *) echo "usage: $0 [--dev] [--clean | --app | --app-only] [--jobs N]" >&2; exit 2 ;;
     esac
     if [ "$#" -gt 0 ]; then shift; fi
 done
 case "$jobs" in
     ''|*[!0-9]*|0*) echo "Build jobs must be a positive integer." >&2; exit 2 ;;
 esac
-if [ "$clean" = true ] && [ "$app_only" = true ]; then
-    echo "Choose --clean or --app." >&2
+if [ "$clean" = true ] && [ -n "$app_mode" ]; then
+    echo "Choose --clean or an application rebuild mode." >&2
     exit 2
 fi
 
@@ -84,15 +84,19 @@ if [ "$clean" = true ] && [ -d "$output" ]; then
 fi
 mkdir -p -- "$output"
 
-if [ "$app_only" = true ] && [ ! -f "$output/.config" ]; then
-    echo "Run a normal build before using --app." >&2
+if [ -n "$app_mode" ] && [ ! -f "$output/.config" ]; then
+    echo "Run a normal build before using an application rebuild mode." >&2
     exit 2
 fi
 make -C "$buildroot" O="$output" BR2_EXTERNAL="$repo/buildroot-external" \
     BR2_DL_DIR="$download_root" "$defconfig"
-if [ "$app_only" = true ]; then
+if [ -n "$app_mode" ]; then
     make -C "$buildroot" O="$output" BR2_EXTERNAL="$repo/buildroot-external" \
-        BR2_DL_DIR="$download_root" -j"$jobs" writeros-app-reconfigure
+        BR2_DL_DIR="$download_root" -j"$jobs" writeros-app-rebuild
+    if [ "$app_mode" = --app-only ]; then
+        printf 'WriterOS application: %s/target/usr/bin/writeros\n' "$output"
+        exit 0
+    fi
 fi
 make -C "$buildroot" O="$output" BR2_EXTERNAL="$repo/buildroot-external" \
     BR2_DL_DIR="$download_root" -j"$jobs"
