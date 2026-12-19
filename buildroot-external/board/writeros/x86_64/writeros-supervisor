@@ -11,6 +11,12 @@ fi
 log=/dev/console
 [ -c /dev/ttyS0 ] && log=/dev/ttyS0
 failures=0
+session=/run/writeros-session
+if mkdir -p -m 0700 "$session" && chown writeros:writeros "$session"; then
+    export WRITEROS_SESSION_DIR="$session"
+else
+    echo "WriterOS: unable to create boot session directory" >"$log"
+fi
 
 while :; do
     started=$(date +%s)

@@ -5,6 +5,7 @@
 #include "writeros/projects.h"
 #include "writeros/export.h"
 #include "writeros/replace.h"
+#include "session.h"
 
 #include <errno.h>
 #include <sys/stat.h>
@@ -532,6 +533,90 @@ static void test_organizer_clipboard(void)
     writeros_book_destroy(book);
 }
 
+static void test_boot_session(void)
+{
+    char directory[1024];
+    char path[1200];
+    TEST_ASSERT(make_test_directory(directory, sizeof(directory)) == 0);
+    writeros_book *book = test_load_sample();
+    TEST_ASSERT(book != NULL);
+    writeros_node *chapter = book->children[0]->children[0];
+    writeros_node *first = chapter->children[0];
+    writeros_node *second = chapter->children[1];
+    writeros_session *session = writeros_session_open(directory, book->id);
+    TEST_ASSERT(session != NULL);
+    TEST_CHECK(writeros_session_visit(session, chapter->id));
+    TEST_CHECK(writeros_session_visit(session, first->id));
+    TEST_CHECK(writeros_session_visit(session, second->id));
+    size_t location;
+    writeros_node *destination = second;
+    TEST_CHECK(writeros_session_navigation(session, book, -1, &location, &destination) && destination == first);
+    TEST_CHECK(writeros_session_navigate(session, location));
+    TEST_CHECK(writeros_session_record(session, first->id, "", "caf", 0U, 3U, false));
+    TEST_CHECK(writeros_session_record(session, first->id, "caf", "café", 3U, 4U, true));
+    TEST_CHECK(writeros_session_record(session, second->id, "Hello", "Hello world", 5U, 11U, false));
+    writeros_session_close(session);
+
+    const char *other_id = "26dedbfd-172b-4da3-ad7a-9c71670ce237";
+    writeros_session *other = writeros_session_open(directory, other_id);
+    TEST_ASSERT(other != NULL);
+    TEST_CHECK(!writeros_session_edited(other, first->id));
+    TEST_CHECK(!writeros_session_navigation(other, book, -1, &location, &destination));
+    writeros_session_close(other);
+    (void)snprintf(path, sizeof(path), "%s/%s.events", directory, other_id);
+    TEST_CHECK(remove(path) == 0);
+
+    (void)snprintf(path, sizeof(path), "%s/%s.events", directory, book->id);
+    FILE *file = fopen(path, "ab");
+    TEST_ASSERT(file != NULL);
+    TEST_CHECK(fputc('!', file) == '!');
+    TEST_CHECK(fclose(file) == 0);
+    session = writeros_session_open(directory, book->id);
+    TEST_ASSERT(session != NULL);
+    TEST_CHECK(writeros_session_navigation(session, book, 0, &location, &destination) && destination == second);
+    TEST_CHECK(writeros_session_navigate(session, location));
+    TEST_CHECK(writeros_session_edited(session, first->id) && writeros_session_edited(session, second->id));
+    TEST_CHECK(!writeros_session_edited(session, chapter->id));
+    uint32_t cursor;
+    char *recovered = writeros_session_recover(session, first->id, "caf", &cursor);
+    TEST_ASSERT(recovered != NULL && strcmp(recovered, "café") == 0 && cursor == 4U);
+    free(recovered);
+    TEST_CHECK(writeros_session_recover(session, first->id, "external text", &cursor) == NULL);
+
+    writeros_session_step step;
+    TEST_ASSERT(writeros_session_step_at(session, book, false, &step) && strcmp(step.page, second->id) == 0);
+    char *updated = writeros_session_apply(session, step, "Hello world", &cursor);
+    TEST_ASSERT(updated != NULL && strcmp(updated, "Hello") == 0 && cursor == 5U);
+    TEST_CHECK(writeros_session_complete(session, step, "Hello world", updated, 11U, cursor));
+    free(updated);
+    TEST_ASSERT(writeros_session_step_at(session, book, false, &step) && strcmp(step.page, first->id) == 0);
+    updated = writeros_session_apply(session, step, "café", &cursor);
+    TEST_ASSERT(updated != NULL && strcmp(updated, "") == 0 && cursor == 0U);
+    TEST_CHECK(writeros_session_complete(session, step, "café", updated, 4U, cursor));
+    free(updated);
+    writeros_session_checkpoint(session, first->id, false);
+    writeros_session_close(session);
+
+    session = writeros_session_open(directory, book->id);
+    TEST_ASSERT(session != NULL);
+    TEST_CHECK(!writeros_session_step_at(session, book, false, &step));
+    TEST_ASSERT(writeros_session_step_at(session, book, true, &step) && strcmp(step.page, first->id) == 0);
+    updated = writeros_session_apply(session, step, "", &cursor);
+    TEST_ASSERT(updated != NULL && strcmp(updated, "café") == 0 && cursor == 4U);
+    free(updated);
+    TEST_CHECK(writeros_session_record(session, first->id, "", "new branch", 0U, 10U, false));
+    TEST_CHECK(!writeros_session_step_at(session, book, true, &step));
+    writeros_session_close(session);
+    TEST_CHECK(remove(path) == 0);
+    session = writeros_session_open(directory, book->id);
+    TEST_ASSERT(session != NULL);
+    TEST_CHECK(!writeros_session_edited(session, first->id));
+    TEST_CHECK(!writeros_session_step_at(session, book, false, &step));
+    writeros_session_close(session);
+    TEST_CHECK(remove(path) == 0);
+    writeros_book_destroy(book);
+}
+
 void register_persistence_tests(void)
 {
     writeros_run_test("persistence/seed-save-reload-backup", test_seed_save_reload_backup);
@@ -542,6 +627,7 @@ void register_persistence_tests(void)
     writeros_run_test("persistence/project-workflow", test_project_workflow);
     writeros_run_test("persistence/global-settings", test_global_settings);
     writeros_run_test("persistence/organizer-clipboard", test_organizer_clipboard);
+    writeros_run_test("persistence/boot-session-history", test_boot_session);
     writeros_run_test("search/regex-and-literal-replacement", test_search_replace);
 #ifndef _WIN32
     writeros_run_test("persistence/directory-fsync-failure", test_directory_fsync_failure);

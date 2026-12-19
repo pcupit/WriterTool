@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(writeros VERSION 11.0.0 LANGUAGES C)
+project(writeros VERSION 12.0.0 LANGUAGES C)
 set_source_files_properties(src/main.c src/ui_dialog.c PROPERTIES
     COMPILE_DEFINITIONS "WRITEROS_VERSION=\"${PROJECT_VERSION}\"")
 
@@ -69,6 +69,7 @@ add_library(writeros_core STATIC
     src/clipboard.c
     src/export.c
     src/replace.c
+    src/session.c
     src/validation.c
     src/persistence.c
     src/document.c

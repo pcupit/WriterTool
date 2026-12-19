@@ -139,10 +139,10 @@ static int verify_project_library(const char *test_directory)
     lv_obj_t *other_label = lv_obj_get_child(lv_obj_get_child(ui->organizer_rows, 2), 0);
     CHECK(lv_color_eq(lv_obj_get_style_text_color(selected_label, LV_PART_MAIN), lv_color_hex(0xffffff)));
     CHECK(lv_color_eq(lv_obj_get_style_text_color(other_label, LV_PART_MAIN), lv_color_hex(0x222522)));
-    lv_obj_t *structure = lv_obj_get_child(ui->top_bar, 1);
-    lv_obj_t *project = lv_obj_get_child(ui->top_bar, 2);
+    lv_obj_t *structure = lv_obj_get_child(ui->top_bar, 2);
+    lv_obj_t *edit = lv_obj_get_child(ui->top_bar, 1);
     CHECK(strcmp(lv_label_get_text(lv_obj_get_child(structure, 0)), "Book") == 0);
-    CHECK(lv_obj_is_hidden(project));
+    CHECK(lv_obj_is_hidden(edit));
     CHECK(writeros_ui_handle_key(WRITEROS_KEY_O, true, WRITEROS_MOD_CTRL, ui));
     CHECK(ui->menu_anchor == structure);
     CHECK(lv_obj_get_child_count(ui->menu_popup) == 3U);
@@ -168,22 +168,21 @@ static int verify_project_library(const char *test_directory)
     writeros_ui_activate(ui, UI_ACTION_OPEN_PROJECT);
     CHECK(ui->book != NULL && strcmp(ui->book->title, "First Book") == 0);
     CHECK(strcmp(lv_label_get_text(lv_obj_get_child(structure, 0)), "Structure") == 0);
-    CHECK(!lv_obj_is_hidden(project));
-    writeros_ui_open_menu(ui, project, "Book");
-    CHECK(lv_obj_get_child_count(ui->menu_popup) == 1U && verify_menu_glyphs(ui->menu_popup) == 0);
-    writeros_ui_close_menu(ui);
+    CHECK(!lv_obj_is_hidden(edit));
 
     const char *menus[] = {"File", "Structure", "View", "Help"};
-    const int32_t positions[] = {0, 1, 3, 4};
+    const int32_t positions[] = {0, 2, 4, 7};
     for(size_t index = 0U; index < sizeof(menus) / sizeof(menus[0]); ++index) {
         writeros_ui_open_menu(ui, lv_obj_get_child(ui->top_bar, positions[index]), menus[index]);
         CHECK(verify_menu_glyphs(ui->menu_popup) == 0);
         if(index == 0U) {
 #ifdef __linux__
-            CHECK(lv_obj_get_child_count(ui->menu_popup) == 9U);
+            CHECK(lv_obj_get_child_count(ui->menu_popup) == 10U);
 #else
-            CHECK(lv_obj_get_child_count(ui->menu_popup) == 5U);
+            CHECK(lv_obj_get_child_count(ui->menu_popup) == 6U);
 #endif
+            lv_obj_t *close = lv_obj_get_child(ui->menu_popup, -2);
+            CHECK(strncmp(lv_label_get_text(lv_obj_get_child(close, 0)), "Close Book", 10U) == 0);
         }
     }
     writeros_ui_close_menu(ui);
@@ -197,7 +196,7 @@ static int verify_project_library(const char *test_directory)
     (void)lv_timer_handler();
     CHECK(ui->book == NULL && ui->modal == NULL && ui->project_selection == 0U);
     CHECK(ui->pomodoro_timer == NULL && lv_obj_is_hidden(ui->pomodoro_label));
-    CHECK(lv_obj_is_hidden(lv_obj_get_child(ui->top_bar, 6)));
+    CHECK(lv_obj_is_hidden(lv_obj_get_child(ui->top_bar, 5)));
     (void)writeros_ui_handle_key(WRITEROS_KEY_F5, true, 0U, ui);
     CHECK(ui->pomodoro_phase == UI_TIMER_STOPPED);
     writeros_ui_destroy(ui);
@@ -229,10 +228,15 @@ static int verify_ui(const char *sample, const char *test_directory, int32_t wid
     lv_refr_now(display);
     CHECK(frames > previous_frames);
     CHECK(lv_obj_get_width(ui->organizer) == (width > 1280 ? 320 : 280));
+    const char *labels[] = {"File", "Edit", "Structure", "Search", "View", "Pomodoro", "Tools", "Help", "Prev", "Next", "Curr"};
+    for(int32_t index = 0; index < 11; ++index) {
+        lv_obj_t *button = lv_obj_get_child(ui->top_bar, index);
+        CHECK(strcmp(lv_label_get_text(lv_obj_get_child(button, 0)), labels[index]) == 0);
+    }
     CHECK(writeros_ui_handle_key(WRITEROS_KEY_ALT, true, WRITEROS_MOD_ALT, ui));
     CHECK(ui->menu_popup != NULL && lv_group_get_focused(ui->overlay_group) != NULL);
     CHECK(writeros_ui_handle_key(WRITEROS_KEY_RIGHT, true, WRITEROS_MOD_ALT, ui));
-    CHECK(strcmp(lv_label_get_text(lv_obj_get_child(ui->menu_anchor, 0)), "Structure") == 0);
+    CHECK(strcmp(lv_label_get_text(lv_obj_get_child(ui->menu_anchor, 0)), "Edit") == 0);
     CHECK(writeros_ui_handle_key(WRITEROS_KEY_ESCAPE, true, 0, ui) && ui->menu_popup == NULL);
 
     chapter = book->children[0]->children[0];
@@ -275,7 +279,10 @@ static int verify_ui(const char *sample, const char *test_directory, int32_t wid
     }
     CHECK(ui->selection == chapter && ui->menu_popup != NULL && ui->editor == NULL);
     CHECK(strcmp(lv_label_get_text(lv_obj_get_child(lv_obj_get_child(ui->menu_popup, 1), 0)), "Rename") == 0);
-    (void)lv_obj_send_event(lv_obj_get_child(ui->menu_popup, 3), LV_EVENT_CLICKED, NULL);
+    CHECK(strcmp(lv_label_get_text(lv_obj_get_child(lv_obj_get_child(ui->menu_popup, 2), 0)), "Cut") == 0);
+    CHECK(strcmp(lv_label_get_text(lv_obj_get_child(lv_obj_get_child(ui->menu_popup, 3), 0)), "Copy") == 0);
+    CHECK(strcmp(lv_label_get_text(lv_obj_get_child(lv_obj_get_child(ui->menu_popup, 4), 0)), "Paste") == 0);
+    (void)lv_obj_send_event(lv_obj_get_child(ui->menu_popup, 6), LV_EVENT_CLICKED, NULL);
     CHECK(ui->modal_input != NULL && ui->replace != NULL);
     lv_obj_t *search_panel = lv_obj_get_child(ui->modal, 0);
     CHECK(strcmp(lv_label_get_text(lv_obj_get_child(search_panel, 1)), "Search the selected item and its children") == 0);
@@ -331,14 +338,25 @@ static int verify_ui(const char *sample, const char *test_directory, int32_t wid
     CHECK(writeros_ui_handle_key(WRITEROS_KEY_Y, true, WRITEROS_MOD_CTRL, ui));
     CHECK(strcmp(lv_textarea_get_text(ui->editor), "café") == 0);
     CHECK(writeros_ui_handle_key(WRITEROS_KEY_A, true, WRITEROS_MOD_CTRL, ui));
-    lv_obj_t *edit = lv_obj_get_child(ui->top_bar, 7);
+    lv_obj_t *edit = lv_obj_get_child(ui->top_bar, 1);
     lv_group_focus_obj(edit);
     writeros_ui_open_menu(ui, edit, "Edit");
-    (void)lv_obj_send_event(lv_obj_get_child(ui->menu_popup, 0), LV_EVENT_CLICKED, NULL);
+    (void)lv_obj_send_event(lv_obj_get_child(ui->menu_popup, 2), LV_EVENT_CLICKED, NULL);
     CHECK(strcmp(lv_textarea_get_text(ui->editor), "") == 0);
     writeros_ui_open_menu(ui, edit, "Edit");
-    (void)lv_obj_send_event(lv_obj_get_child(ui->menu_popup, 2), LV_EVENT_CLICKED, NULL);
+    (void)lv_obj_send_event(lv_obj_get_child(ui->menu_popup, 4), LV_EVENT_CLICKED, NULL);
     CHECK(strcmp(lv_textarea_get_text(ui->editor), "café") == 0);
+    writeros_ui_select(ui, chapter);
+    writeros_ui_open_menu(ui, edit, "Edit");
+    (void)lv_obj_send_event(lv_obj_get_child(ui->menu_popup, 0), LV_EVENT_CLICKED, NULL);
+    CHECK(ui->selection == page && strcmp(ui->page_text, "") == 0);
+    writeros_ui_open_menu(ui, edit, "Edit");
+    (void)lv_obj_send_event(lv_obj_get_child(ui->menu_popup, 1), LV_EVENT_CLICKED, NULL);
+    CHECK(ui->selection == page && strcmp(ui->page_text, "café") == 0);
+    for(size_t index = 0U; index < ui->row_count; ++index) {
+        ui_row *visible = &ui->rows[index];
+        CHECK(visible->edited == (visible->node == page || visible->node == chapter || visible->node == chapter->parent));
+    }
     uint32_t cursor = lv_textarea_get_cursor_pos(ui->editor);
     CHECK(writeros_ui_set_editor_font(ui, WRITEROS_FONT_LITERATA, 23U, false));
     CHECK(ui->editor_font != NULL && lv_textarea_get_cursor_pos(ui->editor) == cursor);
@@ -414,11 +432,18 @@ static int verify_ui(const char *sample, const char *test_directory, int32_t wid
     writeros_ui_select(ui, first_page);
     CHECK(writeros_ui_handle_key(WRITEROS_KEY_DOWN, true, WRITEROS_MOD_SHIFT, ui));
     CHECK(ui->selection == second_page && ui->marked_count == 2U);
-    CHECK(writeros_ui_handle_key(WRITEROS_KEY_X, true, WRITEROS_MOD_CTRL, ui));
+    writeros_ui_open_organizer_menu(ui, second_page, 35, 120);
+    CHECK(ui->menu_popup != NULL && ui->marked_count == 2U);
+    (void)lv_obj_send_event(lv_obj_get_child(ui->menu_popup, 3), LV_EVENT_CLICKED, NULL);
+    CHECK(ui->organizer_clipboard != NULL && !ui->organizer_clipboard_cut);
+    writeros_ui_open_organizer_menu(ui, second_page, 35, 120);
+    CHECK(ui->menu_popup != NULL && ui->marked_count == 2U);
+    (void)lv_obj_send_event(lv_obj_get_child(ui->menu_popup, 2), LV_EVENT_CLICKED, NULL);
     CHECK(chapter->child_count == 2U);
     writeros_node *destination = book->children[0]->children[1];
-    writeros_ui_select(ui, destination);
-    CHECK(writeros_ui_handle_key(WRITEROS_KEY_V, true, WRITEROS_MOD_CTRL, ui));
+    writeros_ui_open_organizer_menu(ui, destination, 35, 120);
+    CHECK(ui->menu_popup != NULL);
+    (void)lv_obj_send_event(lv_obj_get_child(ui->menu_popup, 4), LV_EVENT_CLICKED, NULL);
     CHECK(chapter->child_count == 0U && destination->children[1] == first_page && destination->children[2] == second_page);
 
     writeros_ui_set_read_only(ui, true);

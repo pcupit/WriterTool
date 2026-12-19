@@ -91,11 +91,23 @@ void writeros_ui_open_organizer_menu(writeros_ui *ui, writeros_node *node, int32
 {
     if(node == NULL) return;
     writeros_ui_close_menu(ui);
-    writeros_ui_select(ui, node);
+    bool marked = false;
+    for(size_t index = 0U; ui->batch_selecting && index < ui->row_count; ++index) {
+        if(ui->rows[index].node == node) marked = ui->rows[index].marked;
+    }
+    if(marked) {
+        if(!writeros_ui_focus_node(ui, node)) return;
+        writeros_ui_organizer_refresh_selection(ui);
+        writeros_ui_refresh_navigation(ui);
+    }
+    else writeros_ui_select(ui, node);
     if(ui->selection != node) return;
     start_menu(ui, x, y, 235);
     add_item(ui, "Edit summary", UI_ACTION_SYNOPSIS, !ui->read_only);
     add_item(ui, "Rename", UI_ACTION_RENAME, !ui->read_only);
+    add_item(ui, "Cut", UI_ACTION_CUT, writeros_ui_organizer_clipboard_enabled(ui, UI_ACTION_CUT));
+    add_item(ui, "Copy", UI_ACTION_COPY, writeros_ui_organizer_clipboard_enabled(ui, UI_ACTION_COPY));
+    add_item(ui, "Paste", UI_ACTION_PASTE, writeros_ui_organizer_clipboard_enabled(ui, UI_ACTION_PASTE));
     add_item(ui, "Find", UI_ACTION_FIND_BRANCH, true);
     add_item(ui, "Find and Replace", UI_ACTION_REPLACE_BRANCH, !ui->read_only);
     add_item(ui, "Move Up", UI_ACTION_MOVE_UP, !ui->read_only && writeros_can_move(ui->book, node, -1));
@@ -159,6 +171,7 @@ void writeros_ui_open_menu(writeros_ui *ui, lv_obj_t *anchor, const char *name)
             add_item(ui, "Archive book", UI_ACTION_ARCHIVE_PROJECT, ui->project_entry_count > 0U &&
                      !ui->project_entries[ui->project_selection].archived);
         }
+        if(ui->book != NULL) add_item(ui, "Close Book                    Ctrl+W", UI_ACTION_CLOSE_BOOK, ui->data_root != NULL);
         add_item(ui, "Shut down                   Ctrl+Q", UI_ACTION_EXIT, true);
     }
     else if(strcmp(name, "Book") == 0) {
@@ -168,7 +181,6 @@ void writeros_ui_open_menu(writeros_ui *ui, lv_obj_t *anchor, const char *name)
             add_item(ui, "Open                          Enter", UI_ACTION_OPEN_PROJECT, selected);
             add_item(ui, "Rename                        F2", UI_ACTION_RENAME_PROJECT, selected && ui->library_writable);
         }
-        else add_item(ui, "Close Book                    Ctrl+W", UI_ACTION_CLOSE_BOOK, ui->data_root != NULL);
     }
     else if(strcmp(name, "Structure") == 0) {
         add_item(ui, "Add Section          Ctrl+Shift+S", UI_ACTION_ADD_SECTION,
@@ -196,6 +208,8 @@ void writeros_ui_open_menu(writeros_ui *ui, lv_obj_t *anchor, const char *name)
         add_item(ui, "Redo structure             Ctrl+Y", UI_ACTION_REDO, ui->tree_redo.count > 0U);
     }
     else if(strcmp(name, "Edit") == 0) {
+        add_item(ui, "Undo                          Ctrl+Z", UI_ACTION_TEXT_UNDO, writeros_ui_text_history_enabled(ui, false));
+        add_item(ui, "Redo                          Ctrl+Y", UI_ACTION_TEXT_REDO, writeros_ui_text_history_enabled(ui, true));
         add_item(ui, "Cut                           Ctrl+X", UI_ACTION_CUT, clipboard_enabled(ui, UI_ACTION_CUT));
         add_item(ui, "Copy                          Ctrl+C", UI_ACTION_COPY, clipboard_enabled(ui, UI_ACTION_COPY));
         add_item(ui, "Paste                         Ctrl+V", UI_ACTION_PASTE, clipboard_enabled(ui, UI_ACTION_PASTE));
@@ -377,6 +391,7 @@ bool writeros_ui_finish_book(writeros_ui *ui, ui_action action, bool discard)
             writeros_ui_show_error(ui, &error);
             return false;
         }
+        if(ui->selection != NULL) writeros_session_checkpoint(ui->session, ui->selection->id, true);
     }
     if(!save_book_state(ui, discard) && (!discard || action != UI_ACTION_EXIT)) return false;
     if(action == UI_ACTION_CLOSE_BOOK) return writeros_ui_close_book(ui);
@@ -408,6 +423,10 @@ void writeros_ui_activate(writeros_ui *ui, ui_action action)
         return;
     }
     switch(action) {
+        case UI_ACTION_TEXT_UNDO:
+        case UI_ACTION_TEXT_REDO:
+            writeros_ui_text_history(ui, action == UI_ACTION_TEXT_REDO);
+            break;
         case UI_ACTION_CUT:
         case UI_ACTION_COPY:
         case UI_ACTION_PASTE:

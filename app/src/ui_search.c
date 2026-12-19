@@ -150,6 +150,16 @@ static void next_match(struct ui_replace_state *state)
     finish(state, NULL);
 }
 
+static int save_replacement(writeros_ui *ui, const writeros_node *page, const char *before,
+                            const char *after, writeros_error *error)
+{
+    if(strcmp(before, after) == 0) return 0;
+    if(writeros_document_save(ui->book_path, page->content_file, after, error) != 0) return -1;
+    writeros_ui_record_text_edit(ui, page, before, after, 0U, 0U, false);
+    writeros_session_checkpoint(ui->session, page->id, false);
+    return 0;
+}
+
 static void review_choice(lv_event_t *event)
 {
     writeros_ui *ui = lv_event_get_user_data(event);
@@ -164,8 +174,7 @@ static void review_choice(lv_event_t *event)
             writeros_ui_status(ui, error.message, true);
             return;
         }
-        const char *page = state->pages[state->page]->content_file;
-        if(strcmp(updated, state->text) != 0 && writeros_document_save(ui->book_path, page, updated, &error) != 0) {
+        if(save_replacement(ui, state->pages[state->page], state->text, updated, &error) != 0) {
             free(updated);
             finish(state, error.message);
             return;
@@ -185,8 +194,8 @@ static int replace_page(struct ui_replace_state *state, size_t index, bool save,
     size_t changed;
     if(read_page(state, index, &text, error) != 0) return -1;
     int result = writeros_replace_text(state->engine, text, true, &updated, &changed, error);
-    if(result == 0 && save && strcmp(text, updated) != 0) {
-        result = writeros_document_save(state->ui->book_path, state->pages[index]->content_file, updated, error);
+    if(result == 0 && save) {
+        result = save_replacement(state->ui, state->pages[index], text, updated, error);
     }
     if(result == 0) *total += changed;
     free(text);
