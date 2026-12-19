@@ -6,7 +6,9 @@ The left pane shows your **Books** when no book is open. Select a book and press
 
 Inside a book, the left pane becomes the **Organizer**. Expand a section or chapter, choose a page, and click the editor or press **Enter**. The title and summary sit above the text. The word and character counts appear below it.
 
-Use **Structure** or the Organizer’s context menu to add, rename, move, or edit summaries. Sections sit at book level, chapters under sections, and pages under chapters. Numbering follows the order of the manuscript. Select multiple entries for compatible cut, copy, and paste operations from **Edit**. Deleting an entry with children also removes those children after confirmation.
+Use **Structure** or the Organizer’s context menu to add, rename, move, or edit summaries. Sections sit at book level, chapters under sections, and pages under chapters. Numbering follows the order of the manuscript. Select multiple entries for compatible cut, copy, and paste operations from **Edit** or the Organizer’s context menu. Deleting an entry with children also removes those children after confirmation.
+
+Click an item in the Organizer to record a visit. **Prev** and **Next** step through that book’s visits, and **Curr** returns to the most recent one. A green name marks a page whose text was edited this session, or a chapter or section containing such a page.
 
 For a new empty book, choose **Structure → Add Section**, then select that section and choose **Add Chapter**. Select the chapter and choose **Add Page**. You can leave item names blank and work with just the automatic numbering.
 
@@ -18,7 +20,8 @@ For a new empty book, choose **Structure → Add Section**, then select that sec
 - **F4** toggles the page preview. The editor stores plain UTF-8 text and supports Markdown source.
 - **Ctrl+F** opens Find. Choose the search scope in the dialog. The Organizer and editor context menus also let you start from the current selection. Search can use regular expressions, and Replace offers review or automatic replacement.
 - Use **View** to choose editor fonts and size. Use **Pomodoro** to set a focus interval and a break. **F5** starts the timer, **F6** pauses, and **F8** stops it.
-- Use **Book → Close Book** to return to the library.
+- Double-click a word to select it for cutting or copying. Use **Edit → Undo** and **Edit → Redo** to step through text edits anywhere in the open book. In the editor, **Ctrl+Z** and **Ctrl+Y** do the same. In the Organizer, those shortcuts undo and redo structure changes.
+- Use **File → Close Book** to return to the library. When you reopen the book during the same Linux boot, it still has its visit history, green highlights, and text undo and redo history. Linux reboot starts a fresh session.
 
 ## Back up and recover
 

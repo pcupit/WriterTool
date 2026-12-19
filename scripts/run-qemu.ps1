@@ -18,7 +18,7 @@ $repo = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
 $out = Join-Path $repo 'out'
 $useReleaseCopy = -not $Image
 if ($useReleaseCopy) {
-    $Image = Join-Path $out 'release\WriterOS-M11-x86_64-UEFI.img'
+    $Image = Join-Path $out 'release\WriterOS-M12-x86_64-UEFI.img'
     $UsbBoot = $true
 }
 

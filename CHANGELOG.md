@@ -1,5 +1,16 @@
 # Changelog
 
+## 12.0.0
+
+### Added
+
+- Per-book Organizer visit history with **Prev**, **Next**, and **Curr**. The Organizer shows edited page names and their parent chapters and sections in green.
+- Double-click word selection and book-wide text undo and redo. Visit history, highlights, and text history last until Linux reboots.
+
+### Changed
+
+- **Close Book** moved to **File**, and the top menus were reordered. The Organizer context menu now has **Cut**, **Copy**, and **Paste**.
+
 ## 11.0.0
 
 ### Added

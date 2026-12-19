@@ -163,6 +163,16 @@ The [10.0.1 release](docs/RELEASE_10_0_1.md) fixes the Pomodoro and menu bar, ad
 
 The open book's File menu offers Markdown, HTML, Word, and ZIP exports. Each format supports external USB and internal storage, with a confirmation before replacing an existing file. The offline shell adds GNU utilities, Vim, Info-ZIP, and procps-ng. [Release and test checklist](docs/MILESTONE_11.md)
 
+## Milestone 12 — Organizer navigation and editing
+
+- Move **Close Book** to **File** while a book is open. Arrange the menus as **File**, **Edit**, **Structure**, **Search**, **View**, **Pomodoro**, **Tools**, **Help**. Keep the book library actions available while no book is open.
+- Add **Cut**, **Copy**, and **Paste** to the Organizer context menu using the existing structure clipboard rules.
+- Add **Prev**, **Next**, and **Curr** immediately to the right of **Help**. A left click on an Organizer item records that item in the open book's navigation history. **Prev** and **Next** move backward and forward in that history. **Curr** goes to the most recent item recorded. Using the history controls adds no entries. Restore each book's history when it reopens in the same session.
+- Show the names of pages whose text has been edited this session in green, along with the names of their chapters and sections.
+- Double-click a word or word-like token in the page editor to select it for cut or copy.
+- Add multi-level text **Undo** and **Redo** to **Edit**. Keep one text-edit timeline per book and jump to the affected page when undoing or redoing an edit. Use **Ctrl+Z** and **Ctrl+Y**, matching the structure shortcuts and preserving their Organizer behavior.
+- A session lasts until Linux reboots. Keep each book's navigation history, text edit highlights, and text undo and redo history when switching books or restarting WriterOS within the same Linux boot.
+
 ## Deferred unless explicitly authorised
 
 - Wi-Fi, Bluetooth, browser, email, cloud sync, remote login, telemetry, analytics, or an app store.

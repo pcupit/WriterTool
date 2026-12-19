@@ -80,6 +80,7 @@ static void switch_to(writeros_ui *ui, writeros_book *book, char *path)
     ui->read_only = !ui->library_writable;
     writeros_book_destroy(ui->book);
     ui->book = book;
+    writeros_ui_session_book(ui);
     writeros_ui_restore_book(ui);
     if(book != NULL && !ui->page_recovered) writeros_ui_status(ui, "Opened book", false);
 }

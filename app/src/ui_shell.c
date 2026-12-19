@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+enum { MENU_FILE, MENU_EDIT, MENU_STRUCTURE, MENU_SEARCH, MENU_VIEW, MENU_POMODORO,
+       MENU_TOOLS, MENU_HELP, MENU_COUNT };
+
 static void menu_button_event(lv_event_t *event)
 {
     writeros_ui *ui = lv_event_get_user_data(event);
@@ -15,20 +18,50 @@ static void menu_button_event(lv_event_t *event)
     if(lv_event_get_code(event) == LV_EVENT_CLICKED) writeros_ui_open_menu(ui, button, name);
 }
 
-static lv_obj_t *create_menu_button(writeros_ui *ui, const char *text)
+static lv_obj_t *create_menu_button(writeros_ui *ui, const char *text, int32_t width)
 {
     lv_obj_t *button = lv_button_create(ui->top_bar);
     lv_obj_t *label = lv_label_create(button);
     lv_label_set_text(label, text);
     lv_obj_set_style_text_color(label, lv_color_hex(0x222522), 0);
     lv_obj_center(label);
-    lv_obj_set_height(button, 32);
+    lv_obj_set_size(button, width, 32);
     lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP, 0);
     lv_obj_set_style_shadow_width(button, 0, 0);
     writeros_style_focusable(button);
-    lv_obj_add_event_cb(button, menu_button_event, LV_EVENT_CLICKED, ui);
     lv_group_add_obj(ui->group, button);
     return button;
+}
+
+void writeros_ui_refresh_navigation(writeros_ui *ui)
+{
+    static const int directions[] = {-1, 1, 0};
+    for(size_t index = 0U; index < 3U; ++index) {
+        size_t position;
+        writeros_node *node = ui->selection;
+        if(writeros_session_navigation(ui->session, ui->book, directions[index], &position, &node)) {
+            lv_obj_remove_state(ui->navigation[index], LV_STATE_DISABLED);
+        }
+        else lv_obj_add_state(ui->navigation[index], LV_STATE_DISABLED);
+    }
+}
+
+static void navigation_event(lv_event_t *event)
+{
+    writeros_ui *ui = lv_event_get_user_data(event);
+    lv_obj_t *button = lv_event_get_current_target_obj(event);
+    writeros_node *node = ui->selection;
+    size_t position;
+    int direction = button == ui->navigation[0] ? -1 : (button == ui->navigation[1] ? 1 : 0);
+    if(ui->modal != NULL || !writeros_session_navigation(ui->session, ui->book, direction, &position, &node)) return;
+    if(writeros_ui_reveal_node(ui, node)) (void)writeros_session_navigate(ui->session, position);
+    writeros_ui_refresh_navigation(ui);
+}
+
+void writeros_ui_session_book(writeros_ui *ui)
+{
+    writeros_session_close(ui->session);
+    ui->session = ui->book == NULL ? NULL : writeros_session_open(getenv("WRITEROS_SESSION_DIR"), ui->book->id);
 }
 
 static char *duplicate_text(const char *value)
@@ -80,22 +113,26 @@ writeros_ui *writeros_ui_create(writeros_book *book, const char *book_path)
     lv_obj_set_layout(ui->top_bar, LV_LAYOUT_FLEX);
     lv_obj_set_flex_flow(ui->top_bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(ui->top_bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    (void)create_menu_button(ui, "File");
-    (void)create_menu_button(ui, "Structure");
-    (void)create_menu_button(ui, "Book");
-    (void)create_menu_button(ui, "View");
-    (void)create_menu_button(ui, "Help");
-    (void)create_menu_button(ui, "Search");
-    (void)create_menu_button(ui, "Pomodoro");
-    (void)create_menu_button(ui, "Edit");
-    (void)create_menu_button(ui, "Tools");
+    static const struct { const char *label; int32_t width; } menus[] = {
+        {"File", 52}, {"Edit", 52}, {"Structure", 90}, {"Search", 72},
+        {"View", 54}, {"Pomodoro", 98}, {"Tools", 58}, {"Help", 54}
+    };
+    for(size_t index = 0U; index < MENU_COUNT; ++index) {
+        lv_obj_t *button = create_menu_button(ui, menus[index].label, menus[index].width);
+        lv_obj_add_event_cb(button, menu_button_event, LV_EVENT_CLICKED, ui);
+    }
+    const char *navigation[] = {"Prev", "Next", "Curr"};
+    for(size_t index = 0U; index < 3U; ++index) {
+        ui->navigation[index] = create_menu_button(ui, navigation[index], 54);
+        lv_obj_add_event_cb(ui->navigation[index], navigation_event, LV_EVENT_CLICKED, ui);
+    }
     spacer = lv_obj_create(ui->top_bar);
     lv_obj_set_flex_grow(spacer, 1);
     lv_obj_set_height(spacer, 1);
     lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(spacer, 0, 0);
     ui->project_name = lv_label_create(ui->top_bar);
-    lv_obj_set_style_max_width(ui->project_name, (width * 35) / 100, 0);
+    lv_obj_set_style_max_width(ui->project_name, LV_MAX(70, width - 880), 0);
     lv_label_set_long_mode(ui->project_name, LV_LABEL_LONG_MODE_DOTS);
     ui->save_state = lv_label_create(ui->top_bar);
 
@@ -149,6 +186,7 @@ writeros_ui *writeros_ui_create(writeros_book *book, const char *book_path)
         writeros_ui_status(ui, "Unsupported display resolution — minimum 1024x600", true);
     }
     else writeros_ui_status(ui, "Ready · Tab moves focus · Ctrl+S Save · F4 Preview", false);
+    writeros_ui_session_book(ui);
     writeros_ui_restore_book(ui);
     ui->page_writer = writeros_page_writer_create();
     if(ui->page_writer == NULL) {
@@ -166,6 +204,7 @@ void writeros_ui_destroy(writeros_ui *ui)
     if(ui->autosave != NULL) lv_timer_delete(ui->autosave);
     if(ui->pomodoro_timer != NULL) lv_timer_delete(ui->pomodoro_timer);
     writeros_ui_page_dispose(ui);
+    writeros_session_close(ui->session);
     writeros_page_writer_destroy(ui->page_writer);
     writeros_ui_history_clear(&ui->tree_undo);
     writeros_ui_history_clear(&ui->tree_redo);
@@ -297,15 +336,14 @@ void writeros_ui_update_save_state(writeros_ui *ui, bool failed)
 
 void writeros_ui_render(writeros_ui *ui)
 {
-    lv_obj_t *structure = lv_obj_get_child(ui->top_bar, 1);
-    lv_obj_t *project = lv_obj_get_child(ui->top_bar, 2);
-    lv_obj_t *view = lv_obj_get_child(ui->top_bar, 3);
+    lv_obj_t *structure = lv_obj_get_child(ui->top_bar, MENU_STRUCTURE);
+    lv_obj_t *view = lv_obj_get_child(ui->top_bar, MENU_VIEW);
     bool library = ui->book == NULL;
     lv_label_set_text(lv_obj_get_child(structure, 0), library ? "Book" : "Structure");
-    lv_obj_set_hidden(project, library);
-    lv_obj_set_hidden(lv_obj_get_child(ui->top_bar, 5), library);
-    lv_obj_set_hidden(lv_obj_get_child(ui->top_bar, 6), library);
-    lv_obj_set_hidden(lv_obj_get_child(ui->top_bar, 7), library);
+    lv_obj_set_hidden(lv_obj_get_child(ui->top_bar, MENU_EDIT), library);
+    lv_obj_set_hidden(lv_obj_get_child(ui->top_bar, MENU_SEARCH), library);
+    lv_obj_set_hidden(lv_obj_get_child(ui->top_bar, MENU_POMODORO), library);
+    for(size_t index = 0U; index < 3U; ++index) lv_obj_set_hidden(ui->navigation[index], library);
     if(library) {
         lv_obj_add_state(view, LV_STATE_DISABLED);
     }
@@ -319,6 +357,7 @@ void writeros_ui_render(writeros_ui *ui)
     writeros_ui_organizer_rebuild(ui);
     writeros_ui_detail_rebuild(ui);
     if(library) writeros_ui_library_rebuild(ui);
+    writeros_ui_refresh_navigation(ui);
     writeros_ui_update_save_state(ui, ui->save_failed);
 }
 
@@ -327,6 +366,31 @@ void writeros_ui_select(writeros_ui *ui, writeros_node *node)
     if(!writeros_ui_focus_node(ui, node)) return;
     writeros_ui_organizer_clear_batch(ui);
     writeros_ui_organizer_refresh_selection(ui);
+    writeros_ui_refresh_navigation(ui);
+}
+
+bool writeros_ui_reveal_node(writeros_ui *ui, writeros_node *node)
+{
+    if(node == NULL || !writeros_ui_focus_node(ui, node)) return false;
+    bool expanded = false;
+    for(writeros_node *parent = node->parent; parent != NULL; parent = parent->parent) {
+        if(!writeros_ui_is_expanded(ui, parent)) {
+            writeros_ui_set_expanded(ui, parent, true);
+            expanded = true;
+        }
+    }
+    if(expanded) writeros_ui_organizer_rebuild(ui);
+    else {
+        writeros_ui_organizer_clear_batch(ui);
+        writeros_ui_organizer_refresh_selection(ui);
+    }
+    for(size_t index = 0U; index < ui->row_count; ++index) {
+        if(ui->rows[index].node == node) {
+            lv_group_focus_obj(ui->rows[index].object);
+            break;
+        }
+    }
+    return true;
 }
 
 bool writeros_ui_focus_node(writeros_ui *ui, writeros_node *node)
@@ -413,7 +477,6 @@ static void select_visible_delta(writeros_ui *ui, int delta, bool extend)
 
 bool writeros_ui_handle_key(writeros_key key, bool pressed, uint32_t modifiers, void *context)
 {
-    enum { MENU_COUNT = 9 };
     writeros_ui *ui = context;
     if(ui == NULL) return false;
     ui->modifiers = modifiers;
@@ -459,7 +522,7 @@ bool writeros_ui_handle_key(writeros_key key, bool pressed, uint32_t modifiers, 
         return true;
     }
     if(key == WRITEROS_KEY_ALT) {
-        lv_obj_t *file = lv_obj_get_child(ui->top_bar, 0);
+        lv_obj_t *file = lv_obj_get_child(ui->top_bar, MENU_FILE);
         lv_group_focus_obj(file);
         writeros_ui_open_menu(ui, file, "File");
         return true;
@@ -508,7 +571,8 @@ bool writeros_ui_handle_key(writeros_key key, bool pressed, uint32_t modifiers, 
         else if(key == WRITEROS_KEY_R) writeros_ui_activate(ui, UI_ACTION_RELOAD);
         else if(key == WRITEROS_KEY_Q) writeros_ui_activate(ui, UI_ACTION_EXIT);
         else if(key == WRITEROS_KEY_O && (ui->book == NULL || ui->data_root != NULL)) {
-            writeros_ui_open_menu(ui, lv_obj_get_child(ui->top_bar, ui->book == NULL ? 1 : 2), "Book");
+            if(ui->book == NULL) writeros_ui_open_menu(ui, lv_obj_get_child(ui->top_bar, MENU_STRUCTURE), "Book");
+            else writeros_ui_open_menu(ui, lv_obj_get_child(ui->top_bar, MENU_FILE), "File");
         }
         else if(key == WRITEROS_KEY_W && ui->data_root != NULL) writeros_ui_activate(ui, UI_ACTION_CLOSE_BOOK);
         else if(key == WRITEROS_KEY_N && ui->book == NULL) writeros_ui_activate(ui, UI_ACTION_NEW_PROJECT);

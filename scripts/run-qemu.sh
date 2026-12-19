@@ -7,7 +7,7 @@ if [ -L "$out" ]; then
     echo "Refusing a symlink at repository output directory: $out" >&2
     exit 2
 fi
-default_image="$out/release/WriterOS-M11-x86_64-UEFI.img"
+default_image="$out/release/WriterOS-M12-x86_64-UEFI.img"
 image_arg=${1:-"$default_image"}
 image=$(realpath -e -- "$image_arg" 2>/dev/null || true)
 

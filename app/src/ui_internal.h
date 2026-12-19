@@ -8,6 +8,7 @@
 #include "writeros/settings.h"
 #include "writeros/clipboard.h"
 #include "page_writer.h"
+#include "session.h"
 
 #include <lvgl/lvgl.h>
 
@@ -29,6 +30,8 @@ typedef enum {
     UI_ACTION_MOVE_HERE,
     UI_ACTION_UNDO,
     UI_ACTION_REDO,
+    UI_ACTION_TEXT_UNDO,
+    UI_ACTION_TEXT_REDO,
     UI_ACTION_CUT,
     UI_ACTION_COPY,
     UI_ACTION_PASTE,
@@ -75,9 +78,11 @@ typedef enum { UI_TIMER_STOPPED, UI_TIMER_FOCUS, UI_TIMER_BREAK } ui_timer_phase
 
 typedef struct {
     lv_obj_t *object;
+    lv_obj_t *title;
     writeros_node *node;
     size_t depth;
     bool marked;
+    bool edited;
 } ui_row;
 
 typedef struct {
@@ -121,6 +126,7 @@ struct writeros_ui {
     lv_indev_t *keyboard;
     lv_obj_t *screen;
     lv_obj_t *top_bar;
+    lv_obj_t *navigation[3];
     lv_obj_t *menu_backdrop;
     lv_obj_t *menu_anchor;
     lv_obj_t *menu_popup;
@@ -136,6 +142,7 @@ struct writeros_ui {
     lv_obj_t *page_count;
     lv_timer_t *autosave;
     writeros_page_writer *page_writer;
+    writeros_session *session;
     char page_file[64];
     char move_id[WRITEROS_UUID_STRING_SIZE];
     char *page_text;
@@ -169,8 +176,6 @@ struct writeros_ui {
     bool changing_editor;
     bool restoring_editor;
     bool save_failed;
-    ui_history page_undo;
-    ui_history page_redo;
     ui_history tree_undo;
     ui_history tree_redo;
     lv_obj_t *status;
@@ -209,6 +214,7 @@ void writeros_style_danger(lv_obj_t *object);
 void writeros_ui_render(writeros_ui *ui);
 void writeros_ui_organizer_rebuild(writeros_ui *ui);
 void writeros_ui_organizer_refresh_selection(writeros_ui *ui);
+void writeros_ui_organizer_note_edit(writeros_ui *ui, const writeros_node *page);
 void writeros_ui_organizer_edge(writeros_ui *ui, bool top);
 void writeros_ui_organizer_clear_batch(writeros_ui *ui);
 void writeros_ui_organizer_select_row(writeros_ui *ui, size_t index, uint32_t modifiers);
@@ -220,6 +226,10 @@ void writeros_ui_page_dispose(writeros_ui *ui);
 void writeros_ui_page_wait(writeros_ui *ui);
 bool writeros_ui_page_flush(writeros_ui *ui, bool commit_recovered);
 bool writeros_ui_editor_key(writeros_ui *ui, writeros_key key, uint32_t modifiers);
+bool writeros_ui_text_history_enabled(const writeros_ui *ui, bool redo);
+void writeros_ui_text_history(writeros_ui *ui, bool redo);
+void writeros_ui_record_text_edit(writeros_ui *ui, const writeros_node *page, const char *before, const char *after,
+                                  uint32_t before_cursor, uint32_t after_cursor, bool join);
 bool writeros_ui_text_clipboard_enabled(writeros_ui *ui, ui_action action);
 void writeros_ui_text_clipboard_action(writeros_ui *ui, ui_action action);
 const lv_font_t *writeros_ui_editor_font(const writeros_ui *ui);
@@ -238,6 +248,9 @@ void writeros_ui_status(writeros_ui *ui, const char *message, bool error);
 void writeros_ui_update_save_state(writeros_ui *ui, bool failed);
 void writeros_ui_select(writeros_ui *ui, writeros_node *node);
 bool writeros_ui_focus_node(writeros_ui *ui, writeros_node *node);
+bool writeros_ui_reveal_node(writeros_ui *ui, writeros_node *node);
+void writeros_ui_session_book(writeros_ui *ui);
+void writeros_ui_refresh_navigation(writeros_ui *ui);
 bool writeros_ui_is_expanded(const writeros_ui *ui, const writeros_node *node);
 void writeros_ui_set_expanded(writeros_ui *ui, const writeros_node *node, bool expanded);
 void writeros_ui_set_all_expanded(writeros_ui *ui, bool expanded);

@@ -11,6 +11,15 @@ static size_t visible_count_node(const writeros_ui *ui, const writeros_node *nod
     return count;
 }
 
+static void record_pointer_visit(writeros_ui *ui, const writeros_node *node)
+{
+    lv_indev_t *device = lv_indev_active();
+    if(ui->selection == node && device != NULL && lv_indev_get_type(device) == LV_INDEV_TYPE_POINTER) {
+        (void)writeros_session_visit(ui->session, node->id);
+        writeros_ui_refresh_navigation(ui);
+    }
+}
+
 static void disclosure_event(lv_event_t *event)
 {
     ui_row *row = lv_event_get_user_data(event);
@@ -18,6 +27,7 @@ static void disclosure_event(lv_event_t *event)
     if(ui->rebuilding_rows || row->node->type == WRITEROS_NODE_PAGE) return;
     writeros_ui_select(ui, row->node);
     if(ui->selection != row->node) return;
+    record_pointer_visit(ui, row->node);
     writeros_ui_set_expanded(ui, row->node, !writeros_ui_is_expanded(ui, row->node));
     writeros_ui_render(ui);
 }
@@ -29,7 +39,10 @@ static void row_event(lv_event_t *event)
     ui_row *row = lv_event_get_user_data(event);
     writeros_ui *ui = lv_obj_get_user_data(row->object);
     if(ui->rebuilding_rows) return;
-    if(code == LV_EVENT_CLICKED) writeros_ui_organizer_select_row(ui, (size_t)(row - ui->rows), ui->modifiers);
+    if(code == LV_EVENT_CLICKED) {
+        writeros_ui_organizer_select_row(ui, (size_t)(row - ui->rows), ui->modifiers);
+        record_pointer_visit(ui, row->node);
+    }
     else if(code == LV_EVENT_FOCUSED) {
         lv_indev_t *device = lv_indev_active();
         if(device != NULL && lv_indev_get_type(device) == LV_INDEV_TYPE_POINTER) return;
@@ -43,6 +56,35 @@ static void row_event(lv_event_t *event)
     }
 }
 
+static bool contains_edited_page(const writeros_ui *ui, const writeros_node *node)
+{
+    if(node->type == WRITEROS_NODE_PAGE) return writeros_session_edited(ui->session, node->id);
+    for(size_t index = 0U; index < node->child_count; ++index) {
+        if(contains_edited_page(ui, node->children[index])) return true;
+    }
+    return false;
+}
+
+static void color_title(ui_row *row, bool selected)
+{
+    lv_color_t color = row->edited ? lv_color_hex(selected ? 0xabef9a : 0x146334) :
+                                    lv_color_hex(selected ? 0xffffff : 0x222522);
+    lv_obj_set_style_text_color(row->title, color, 0);
+}
+
+void writeros_ui_organizer_note_edit(writeros_ui *ui, const writeros_node *page)
+{
+    for(size_t index = 0U; index < ui->row_count; ++index) {
+        ui_row *row = &ui->rows[index];
+        for(const writeros_node *node = page; node != NULL && !row->edited; node = node->parent) {
+            if(row->node == node) {
+                row->edited = true;
+                color_title(row, ui->batch_selecting ? row->marked : row->node == ui->selection);
+            }
+        }
+    }
+}
+
 static void add_row(writeros_ui *ui, writeros_node *node, size_t depth)
 {
     ui_row *binding = &ui->rows[ui->row_count++];
@@ -52,8 +94,10 @@ static void add_row(writeros_ui *ui, writeros_node *node, size_t depth)
     lv_obj_t *title = lv_label_create(row);
     char display_name[WRITEROS_NODE_LABEL_SIZE];
     binding->object = row;
+    binding->title = title;
     binding->node = node;
     binding->depth = depth;
+    binding->edited = contains_edited_page(ui, node);
     lv_obj_set_user_data(row, ui);
     lv_obj_set_size(row, LV_PCT(100), 34);
     lv_obj_set_style_pad_left(row, (int32_t)(depth * 20U), 0);
@@ -146,6 +190,7 @@ void writeros_ui_organizer_refresh_selection(writeros_ui *ui)
         ui_row *row = &ui->rows[index];
         bool active = row->node == ui->selection;
         bool highlight = ui->batch_selecting ? row->marked : active;
+        color_title(row, highlight);
         lv_obj_set_style_text_color(lv_obj_get_child(row->object, 0), lv_color_hex(highlight ? 0xffffff : 0x626861), 0);
         if(highlight) lv_obj_add_state(row->object, LV_STATE_USER_1);
         else lv_obj_remove_state(row->object, LV_STATE_USER_1);
@@ -205,6 +250,7 @@ void writeros_ui_organizer_select_row(writeros_ui *ui, size_t index, uint32_t mo
     ui->batch_selecting = true;
     ui->range_anchor = anchor;
     writeros_ui_organizer_refresh_selection(ui);
+    writeros_ui_refresh_navigation(ui);
 }
 
 bool writeros_ui_organizer_clipboard_enabled(writeros_ui *ui, ui_action action)

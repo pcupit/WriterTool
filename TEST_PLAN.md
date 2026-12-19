@@ -292,3 +292,12 @@ The [10.0.1 checklist](docs/RELEASE_10_0_1.md#thinkpad-11e-checklist) also cover
 ## Milestone 11
 
 Use the [ThinkPad 11e test checklist and results sheet](docs/MILESTONE_11.md#thinkpad-11e-checklist) to record the USB and internal exports, numbered filenames, overwrite confirmation and cancellation, and opening the Word export in Microsoft Word. It also covers USB boot, BigTestBook, and the expanded command-line tools.
+
+## Milestone 12
+
+- With a book open, verify the top menu order and **File → Close Book**. In the library, verify that the **Book** menu still opens and manages books.
+- Right-click a single Organizer item and a marked set. Exercise cut, copy, and paste, including a valid destination and a destination that the hierarchy disallows.
+- Click several sections, chapters, and pages. Use **Prev**, **Next**, and **Curr**, including a target in a collapsed chapter. Close and reopen the book and verify that its history returns.
+- Edit text on two pages. Verify green names for those pages and their ancestors. Double-click a word and cut or copy it. Undo and redo across both pages using **Edit** and the keyboard. In the Organizer, verify **Ctrl+Z** and **Ctrl+Y** still act on the structure.
+- In QEMU, restart the application within the same Linux boot and verify visit history, highlights, and text undo and redo. Boot the same image again and verify the session history resets while manuscript text persists.
+- Allow GRUB to boot the USB by default. Separately select the installer with a disposable internal QEMU disk attached, complete installation, boot that disk, and shut down cleanly.

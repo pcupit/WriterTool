@@ -36,8 +36,6 @@ void writeros_ui_history_push(ui_history *history, char *text, uint32_t cursor)
 void writeros_ui_page_dispose(writeros_ui *ui)
 {
     writeros_ui_page_wait(ui);
-    writeros_ui_history_clear(&ui->page_undo);
-    writeros_ui_history_clear(&ui->page_redo);
     free(ui->page_text);
     ui->page_text = NULL;
     ui->editor = NULL;
@@ -98,6 +96,7 @@ static bool apply_page_write(writeros_ui *ui, const writeros_page_write_result *
         page_write_error(ui, "Page save", &result->save_error);
         return false;
     }
+    if(ui->selection != NULL) writeros_session_checkpoint(ui->session, ui->selection->id, false);
     ui->page_dirty = false;
     ui->page_recovered = false;
     ui->journal_pending = false;
@@ -250,13 +249,22 @@ static void set_editor_text(writeros_ui *ui, const char *text, uint32_t position
     ui->selection_anchor = UINT32_MAX;
 }
 
+void writeros_ui_record_text_edit(writeros_ui *ui, const writeros_node *page, const char *before, const char *after,
+                                  uint32_t before_cursor, uint32_t after_cursor, bool join)
+{
+    if(strcmp(before, after) == 0) return;
+    bool marked = writeros_session_edited(ui->session, page->id);
+    if(writeros_session_record(ui->session, page->id, before, after, before_cursor, after_cursor, join)) {
+        if(!marked) writeros_ui_organizer_note_edit(ui, page);
+    }
+    else writeros_ui_status(ui, "Unable to record text undo history", true);
+}
+
 static void accept_text(writeros_ui *ui, char *text, uint32_t before, uint32_t after, bool group)
 {
-    if(!group || !ui->grouping_edit || lv_tick_elaps(ui->last_edit) >= EDIT_GROUP_MS) {
-        writeros_ui_history_push(&ui->page_undo, ui->page_text, before);
-    }
-    else free(ui->page_text);
-    writeros_ui_history_clear(&ui->page_redo);
+    writeros_ui_record_text_edit(ui, ui->selection, ui->page_text, text, before, after,
+                                group && ui->grouping_edit && lv_tick_elaps(ui->last_edit) < EDIT_GROUP_MS);
+    free(ui->page_text);
     ui->page_text = text;
     ui->page_cursor = after;
     ui->grouping_edit = group;
@@ -297,12 +305,61 @@ void writeros_ui_page_insert(writeros_ui *ui, const char *text)
     accept_text(ui, updated, cursor, first + (uint32_t)characters, false);
 }
 
+static uint32_t character_at_byte(const char *text, size_t offset)
+{
+    uint32_t position = 0U;
+    for(size_t index = 0U; index < offset; ++index) {
+        if(((unsigned char)text[index] & 0xc0U) != 0x80U) ++position;
+    }
+    return position;
+}
+
+static void select_word(writeros_ui *ui)
+{
+    lv_indev_t *device = lv_indev_active();
+    if(device == NULL || lv_indev_get_type(device) != LV_INDEV_TYPE_POINTER) return;
+    lv_obj_t *label = lv_textarea_get_label(ui->editor);
+    lv_point_t point;
+    lv_area_t area;
+    lv_indev_get_point(device, &point);
+    lv_obj_get_coords(label, &area);
+    point.x -= area.x1;
+    point.y -= area.y1;
+    if(!lv_label_is_char_under_pos(label, &point)) return;
+    size_t clicked = byte_at(ui->page_text, lv_label_get_letter_on(label, &point, true));
+    writeros_error error;
+    writeros_replace *words = writeros_replace_create("[\\p{L}\\p{M}\\p{N}_]+(?:['’-][\\p{L}\\p{M}\\p{N}_]+)*",
+                                                      "", true, &error);
+    if(words == NULL) return;
+    writeros_match match;
+    size_t offset = 0U;
+    while(writeros_replace_find(words, ui->page_text, offset, false, &match, &error) == 1 && match.start <= clicked) {
+        if(clicked < match.end) {
+            uint32_t start = character_at_byte(ui->page_text, match.start);
+            uint32_t end = character_at_byte(ui->page_text, match.end);
+            lv_textarea_set_cursor_pos(ui->editor, (int32_t)end);
+            ui->selection_anchor = start;
+            ui->page_cursor = end;
+            lv_label_set_text_selection_start(label, start);
+            lv_label_set_text_selection_end(label, end);
+            lv_obj_invalidate(label);
+            break;
+        }
+        offset = match.end;
+    }
+    writeros_replace_destroy(words);
+}
+
 static void textarea_event(lv_event_t *event)
 {
     writeros_ui *ui = lv_event_get_user_data(event);
     lv_event_code_t code = lv_event_get_code(event);
     if(code == LV_EVENT_FOCUSED && !ui->rebuilding_rows) ui->editing_text = true;
     if(ui->changing_editor || ui->read_only) return;
+    if(code == LV_EVENT_DOUBLE_CLICKED) {
+        select_word(ui);
+        return;
+    }
     if(code == LV_EVENT_KEY) {
         uint32_t key = *(const uint32_t *)lv_event_get_param(event);
         uint32_t first;
@@ -336,16 +393,39 @@ static void textarea_event(lv_event_t *event)
     }
 }
 
-static void page_history(writeros_ui *ui, bool redo)
+bool writeros_ui_text_history_enabled(const writeros_ui *ui, bool redo)
 {
-    ui_history *from = redo ? &ui->page_redo : &ui->page_undo;
-    ui_history *to = redo ? &ui->page_undo : &ui->page_redo;
-    if(from->count == 0U || ui->read_only) return;
-    writeros_ui_history_push(to, ui->page_text, lv_textarea_get_cursor_pos(ui->editor));
-    ui->page_text = from->text[--from->count];
-    set_editor_text(ui, ui->page_text, from->cursor[from->count]);
+    writeros_session_step step;
+    return ui->book != NULL && !ui->read_only && writeros_session_step_at(ui->session, ui->book, redo, &step);
+}
+
+void writeros_ui_text_history(writeros_ui *ui, bool redo)
+{
+    writeros_session_step step;
+    if(ui->book == NULL || ui->read_only || !writeros_session_step_at(ui->session, ui->book, redo, &step)) return;
+    writeros_node *node = writeros_book_find(ui->book, step.page);
+    if(ui->selection != node && !writeros_ui_reveal_node(ui, node)) return;
+    if(ui->editor == NULL) return;
+    uint32_t before = lv_textarea_get_cursor_pos(ui->editor);
+    uint32_t after;
+    char *text = writeros_session_apply(ui->session, step, ui->page_text, &after);
+    if(text == NULL) {
+        writeros_ui_status(ui, "This page differs from its text history · undo or redo canceled", true);
+        return;
+    }
+    if(!writeros_session_complete(ui->session, step, ui->page_text, text, before, after)) {
+        free(text);
+        writeros_ui_status(ui, "Unable to record undo or redo", true);
+        return;
+    }
+    free(ui->page_text);
+    ui->page_text = text;
+    if(ui->preview != NULL) writeros_ui_toggle_preview(ui);
+    set_editor_text(ui, ui->page_text, after);
     ui->grouping_edit = false;
     page_changed(ui);
+    lv_group_focus_obj(ui->editor);
+    writeros_ui_refresh_navigation(ui);
 }
 
 static bool cursor_key(writeros_ui *ui, writeros_key key, bool extend)
@@ -441,7 +521,7 @@ bool writeros_ui_editor_key(writeros_ui *ui, writeros_key key, uint32_t modifier
         return cursor_key(ui, key, (modifiers & WRITEROS_MOD_SHIFT) != 0U);
     }
     if(key == WRITEROS_KEY_Z || key == WRITEROS_KEY_Y) {
-        page_history(ui, key == WRITEROS_KEY_Y || (modifiers & WRITEROS_MOD_SHIFT) != 0U);
+        writeros_ui_text_history(ui, key == WRITEROS_KEY_Y || (modifiers & WRITEROS_MOD_SHIFT) != 0U);
         return true;
     }
     if(key == WRITEROS_KEY_U && (modifiers & WRITEROS_MOD_SHIFT) != 0U) {
@@ -510,7 +590,10 @@ void writeros_ui_toggle_preview(writeros_ui *ui)
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
     lv_label_set_text(label, text);
     free(text);
+    bool rebuilding = ui->rebuilding_rows;
+    ui->rebuilding_rows = true;
     lv_obj_set_hidden(ui->editor, true);
+    ui->rebuilding_rows = rebuilding;
     ui->editing_text = false;
     writeros_ui_status(ui, "Preview · F4 returns to editing", false);
 }
@@ -599,6 +682,14 @@ void writeros_ui_detail_rebuild(writeros_ui *ui)
         writeros_ui_show_error(ui, &error);
         return;
     }
+    uint32_t recovered_cursor = 0U;
+    char *recovered = ui->read_only ? NULL : writeros_session_recover(ui->session, node->id, ui->page_text,
+                                                                     &recovered_cursor);
+    if(recovered != NULL) {
+        free(ui->page_text);
+        ui->page_text = recovered;
+        ui->page_recovered = false;
+    }
     (void)snprintf(ui->page_file, sizeof(ui->page_file), "%s", node->content_file);
     ui->editor = lv_textarea_create(ui->detail);
     writeros_style_focusable(ui->editor);
@@ -613,12 +704,14 @@ void writeros_ui_detail_rebuild(writeros_ui *ui)
     ui->page_count = lv_label_create(ui->detail);
     update_count(ui);
     lv_obj_update_layout(ui->editor);
-    lv_textarea_set_cursor_pos(ui->editor, ui->restoring_editor ? (int32_t)ui->book->cursor : 0);
+    lv_textarea_set_cursor_pos(ui->editor, recovered != NULL ? (int32_t)recovered_cursor :
+                               (ui->restoring_editor ? (int32_t)ui->book->cursor : 0));
     ui->page_cursor = lv_textarea_get_cursor_pos(ui->editor);
     if(ui->page_cursor == 0U) lv_obj_scroll_to_y(ui->editor, 0, LV_ANIM_OFF);
     lv_obj_add_event_cb(ui->editor, textarea_event, LV_EVENT_VALUE_CHANGED, ui);
     lv_obj_add_event_cb(ui->editor, textarea_event, LV_EVENT_KEY | LV_EVENT_PREPROCESS, ui);
     lv_obj_add_event_cb(ui->editor, textarea_event, LV_EVENT_PRESSED, ui);
+    lv_obj_add_event_cb(ui->editor, textarea_event, LV_EVENT_DOUBLE_CLICKED, ui);
     lv_obj_add_event_cb(ui->editor, textarea_event, LV_EVENT_FOCUSED, ui);
     lv_group_add_obj(ui->group, ui->editor);
     if(ui->read_only) lv_obj_add_state(ui->editor, LV_STATE_DISABLED);
@@ -626,6 +719,10 @@ void writeros_ui_detail_rebuild(writeros_ui *ui)
         ui->page_dirty = true;
         writeros_ui_status(ui, ui->read_only ? "Recovered page draft · data is read-only" :
                            "Recovered page draft · Ctrl+S saves it", false);
+    }
+    if(recovered != NULL) {
+        page_changed(ui);
+        writeros_ui_status(ui, "Recovered text from this boot session", false);
     }
     writeros_ui_update_save_state(ui, ui->save_failed);
 }

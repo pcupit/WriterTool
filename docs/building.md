@@ -31,7 +31,7 @@ The script applies the production defconfig from `buildroot-external/configs`. `
 
 | Output | Location |
 | --- | --- |
-| Raw testable USB image | `out/release/WriterOS-M11-x86_64-UEFI.img` |
+| Milestone 12 USB image | `out/release/WriterOS-M12-x86_64-UEFI.img` |
 | Target application | `out/buildroot-output/target/usr/bin/writeros` |
 | Kernel and partition images | `out/buildroot-output/images/` |
 | Buildroot working configuration | `out/buildroot-output/.config` |
@@ -55,7 +55,7 @@ Use `sh scripts/build.sh --jobs 2 --clean` if memory is constrained. To explore 
 
 ## QEMU
 
-From Linux, run `sh scripts/run-qemu.sh` to boot a disposable USB copy. On Windows, run `.\scripts\run-qemu.ps1` in PowerShell from a clone with the raw build image in `out/release`. The runners use OVMF and explicitly disable networking. Use a separate regular image file under `out/` for repeated tests that should persist changes. [Test plan](../TEST_PLAN.md)
+From Linux, run `sh scripts/run-qemu.sh` to boot a disposable copy of the Milestone 12 USB image. On Windows, run `.\scripts\run-qemu.ps1` in PowerShell with the raw build image in `out/release`. Both runners accept an explicit image path and use OVMF with networking disabled. Use a separate regular image file under `out/` for repeated tests that should persist changes. [Test plan](../TEST_PLAN.md)
 
 The Windows runner looks for installed QEMU and its firmware. It supports `-UsbBoot`, `-InstallTarget` for a disposable internal image, and `-SyncUsb` for a separate FAT32, exFAT, or NTFS test image. The Linux runner accepts `OVMF_CODE` and `OVMF_VARS` when firmware is installed elsewhere.
 
