@@ -388,6 +388,14 @@ void writeros_session_checkpoint(writeros_session *session, const char *page, bo
     (void)append(session, &header, NULL, NULL);
 }
 
+void writeros_session_checkpoint_all(writeros_session *session)
+{
+    if(session == NULL) return;
+    for(size_t index = 0U; index < session->marked.count; ++index) {
+        writeros_session_checkpoint(session, session->marked.items[index]->header.id, false);
+    }
+}
+
 char *writeros_session_recover(const writeros_session *session, const char *page, const char *text, uint32_t *cursor)
 {
     if(!writeros_session_edited(session, page)) return NULL;

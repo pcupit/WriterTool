@@ -22,6 +22,7 @@
 #define LV_USE_BUTTON 1
 #define LV_USE_TEXTAREA 1
 #define LV_USE_DROPDOWN 1
+#define LV_USE_SLIDER 1
 #define LV_USE_TINY_TTF 1
 
 #if defined(WRITEROS_HOST_UI)

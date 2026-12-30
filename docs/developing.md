@@ -23,6 +23,10 @@ git switch -c fix/example
 
 Open that working copy in your editor or in Codex. Make the change and run `sh scripts/test-host.sh --ui`. After an initial system build, use `sh scripts/build.sh --app-only` for a compiler check or `sh scripts/build.sh --app` for an image to test in QEMU. [Build guide](building.md)
 
+## Connect requirements to code and tests
+
+Give new milestone requirements a stable ID in their milestone document, such as `M13-03`. Put that ID in a short comment beside the implementation and the regression test that verifies it. Include any manual check alongside those links. Keep the ID when you move code or clarify wording, and update the documentation if the requirement changes. Run `rg -n 'M13-03' app scripts docs TEST_PLAN.md` from the checkout root to go from a requirement to its implementation and test. [Milestone 13 example](MILESTONE_13.md)
+
 ## Update GitHub
 
 Check the changes before recording and uploading them:

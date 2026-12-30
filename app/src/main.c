@@ -1,8 +1,10 @@
 #include "writeros/persistence.h"
 #include "writeros/platform.h"
 #include "writeros/projects.h"
+#include "writeros/settings.h"
 #include "writeros/ui.h"
 #include "console_client.h"
+#include "splash.h"
 
 #include <lvgl/lvgl.h>
 
@@ -11,6 +13,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/random.h>
 #include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
@@ -62,26 +65,13 @@ static void usage(const char *program)
     (void)fprintf(stderr, "usage: %s [--book PATH] [--sample PATH]\n", program);
 }
 
-static lv_obj_t *show_splash(lv_display_t *display)
+static uint32_t splash_seed(void)
 {
-    lv_obj_t *screen = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(screen, lv_color_hex(0x343634), 0);
-    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
-    lv_obj_t *card = lv_obj_create(screen);
-    lv_obj_remove_style_all(card);
-    lv_obj_set_size(card, LV_PCT(50), LV_PCT(50));
-    lv_obj_set_scrollable(card, false);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0xf5f3ee), 0);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_center(card);
-    lv_obj_t *wordmark = lv_label_create(card);
-    lv_obj_set_style_text_font(wordmark, &lv_font_montserrat_48, 0);
-    lv_obj_set_style_text_color(wordmark, lv_color_hex(0x222522), 0);
-    lv_label_set_text(wordmark, "WriterOS");
-    lv_obj_center(wordmark);
-    lv_screen_load(screen);
-    lv_refr_now(display);
-    return screen;
+    uint32_t seed;
+    if(getrandom(&seed, sizeof(seed), GRND_NONBLOCK) == (ssize_t)sizeof(seed)) return seed;
+    struct timespec now;
+    if(clock_gettime(CLOCK_MONOTONIC, &now) == 0) return (uint32_t)now.tv_nsec ^ (uint32_t)getpid();
+    return (uint32_t)getpid();
 }
 
 int main(int argc, char **argv)
@@ -117,8 +107,13 @@ int main(int argc, char **argv)
         lv_deinit();
         return 1;
     }
+    writeros_settings startup_settings;
+    (void)writeros_settings_load("/data", false, &startup_settings, &startup_error);
+    uint32_t splash_duration = startup_settings.splash_seconds * 1000U;
     lv_obj_t *app_screen = lv_screen_active();
-    lv_obj_t *splash = show_splash(display);
+    lv_obj_t *splash = writeros_splash_create(display, splash_seed(), splash_duration);
+    lv_screen_load(splash);
+    lv_refr_now(display);
     uint32_t splash_started = lv_tick_get();
     bool library = book_path == NULL;
     int loaded;
@@ -156,7 +151,7 @@ int main(int argc, char **argv)
         }
     }
 
-    while(lv_tick_elaps(splash_started) < 2400U) {
+    while(lv_tick_elaps(splash_started) < splash_duration) {
         (void)lv_timer_handler();
         (void)poll(NULL, 0U, 16);
     }
@@ -171,6 +166,8 @@ int main(int argc, char **argv)
     if(library) writeros_ui_set_data_root(ui, "/data", library_writable);
     writeros_ui_set_read_only(ui, read_only);
     if(console >= 0) writeros_ui_enable_console(ui);
+    if(library_writable) writeros_ui_enable_network(ui, writeros_network_request,
+                                                    access("/run/writeros-internal-writable", F_OK) == 0);
     if(have_startup_error) writeros_ui_recovery_dialog(ui, &displayed_error);
     if(writeros_input_create(display, writeros_ui_handle_key, writeros_ui_handle_context,
                              ui, &pointer, &keyboard) != 0) {
@@ -185,12 +182,16 @@ int main(int argc, char **argv)
     (void)pointer;
 
     bool display_restored = true;
+    uint32_t refreshed_books = 0U;
     while(!writeros_ui_should_exit(ui)) {
         if(console >= 0 && !command_shell(ui, display, console)) {
             display_restored = false;
             break;
         }
         int input_descriptor = writeros_input_fd();
+        if(lv_tick_elaps(refreshed_books) >= 1000U) {
+            refreshed_books = lv_tick_get();
+        }
         uint32_t next = lv_timer_handler();
         int timeout = next > 20U ? 20 : (int)next;
         if(timeout < 1) timeout = 1;

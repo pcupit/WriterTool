@@ -14,8 +14,8 @@ extern "C" {
 #define WRITEROS_MAX_DEPTH 16U
 #define WRITEROS_MAX_TITLE_SCALARS 200U
 #define WRITEROS_MAX_SYNOPSIS_SCALARS 1024U
-#define WRITEROS_MAX_JSON_SIZE (8U * 1024U * 1024U)
-#define WRITEROS_BOOK_VERSION 3U
+#define WRITEROS_MAX_JSON_SIZE (64U * 1024U * 1024U)
+#define WRITEROS_BOOK_VERSION 4U
 #define WRITEROS_NODE_LABEL_SIZE (WRITEROS_MAX_TITLE_SCALARS * 4U + 32U)
 
 typedef enum {
@@ -65,6 +65,8 @@ typedef struct writeros_node {
     char *title;
     unsigned int number;
     char *synopsis;
+    char *text;
+    /* Present only while reading a version 2 or 3 manifest. */
     char *content_file;
     struct writeros_node **children;
     size_t child_count;
@@ -84,6 +86,8 @@ typedef struct {
     size_t child_count;
     size_t child_capacity;
     bool dirty;
+    bool legacy_storage;
+    uint64_t storage_revision;
 } writeros_book;
 
 typedef int (*writeros_entropy_fn)(void *buffer, size_t length, void *context);
@@ -98,6 +102,7 @@ writeros_book *writeros_book_create(const char *title, writeros_error *error);
 int writeros_book_set_title(writeros_book *book, const char *title, writeros_error *error);
 void writeros_book_destroy(writeros_book *book);
 void writeros_node_destroy(writeros_node *node);
+int writeros_page_set_text(writeros_node *page, const char *text, writeros_error *error);
 
 bool writeros_uuid_is_canonical_v4(const char *uuid);
 int writeros_uuid_generate(char out[WRITEROS_UUID_STRING_SIZE], writeros_error *error);

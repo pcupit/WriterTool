@@ -1,6 +1,24 @@
 # Prepare and publish a release
 
-The public release version follows `WRITEROS_APP_VERSION` in the Buildroot package and the CMake project version shown by **Help → About WriterOS**. Use the same version in `CHANGELOG.md`, the release notes, and the local `v<VERSION>` tag. This release uses **11.0.0** following the established milestone numbering.
+The public release version follows `WRITEROS_APP_VERSION` in the Buildroot package and the CMake project version shown by **Help → About WriterOS**. Use the same version in `CHANGELOG.md`, the release notes, and the local `v<VERSION>` tag.
+
+## Use the release script
+
+After the release source and notes have merged to WriterTool, check out that commit in a clean Linux or WSL worktree. Run the preparation command there. It runs the host and UI tests, builds the production image from scratch, and packages and checksums the image and compliance assets locally.
+
+```sh
+sh scripts/release.sh prepare
+```
+
+Boot a disposable copy in QEMU and complete the checks below. Once the candidate is approved, run the draft command in the same checkout with GitHub CLI authenticated. It verifies the packaged assets and checks that the build commit is on `main`, then pushes the matching tag and attaches all eight files to a GitHub draft.
+
+```sh
+gh auth login
+gh auth setup-git
+sh scripts/release.sh draft pcupit/WriterTool
+```
+
+Review the uploaded draft in WriterTool’s Releases page and click **Publish release** when ready. If GitHub already has a draft for that tag, review that draft before retrying an upload. [GitHub CLI release creation](https://cli.github.com/manual/gh_release_create)
 
 ## Prepare a candidate locally
 
@@ -23,15 +41,14 @@ The packager checks the build’s recorded commit and checksum. It produces the 
 
 ## Publish after approval
 
-These commands are for a new public GitHub repository. Run them after the author approves the source, release assets, and the target account. Replace `OWNER` with the approved GitHub account or organisation. Use an authenticated GitHub CLI session.
+The individual commands below are available if you already prepared the assets and prefer to upload them manually. Run them after the author approves the source, release assets, and the target account. Replace `OWNER` and `v<VERSION>` with the account and candidate tag. Use an authenticated GitHub CLI session and the existing WriterTool checkout.
 
 ```sh
 repository=OWNER/WriterTool
-version=v11.0.0
+version='v<VERSION>'
 assets="out/public-release/$version"
 
 gh auth status
-gh repo create "$repository" --public --source=. --remote=origin --push
 git push origin "refs/tags/$version"
 gh release create "$version" "$assets"/* --repo "$repository" --verify-tag --draft \
   --title "WriterOS $version" --notes-file "$assets/WriterOS-$version-release-notes.md"
@@ -42,5 +59,3 @@ Review the draft release in GitHub and check the README link, download files, ch
 ```sh
 gh release edit "$version" --repo "$repository" --draft=false
 ```
-
-Use an existing approved remote instead of `gh repo create` when publishing into an existing repository. [GitHub CLI release creation](https://cli.github.com/manual/gh_release_create)

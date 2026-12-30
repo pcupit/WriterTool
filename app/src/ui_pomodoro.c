@@ -54,6 +54,7 @@ void writeros_ui_pomodoro_stop(writeros_ui *ui)
     ui->pomodoro_phase = UI_TIMER_STOPPED;
     ui->pomodoro_paused = false;
     update_label(ui);
+    writeros_ui_refresh_pomodoro_buttons(ui);
 }
 
 static void advance(writeros_ui *ui)
@@ -86,7 +87,7 @@ void writeros_ui_pomodoro_setup(writeros_ui *ui, lv_obj_t *status_bar)
     ui->pomodoro_focus = 25U;
     ui->pomodoro_interval = 5U;
     ui->pomodoro_label = lv_label_create(status_bar);
-    lv_obj_set_style_text_color(ui->pomodoro_label, lv_color_hex(0x315c4b), 0);
+    lv_obj_set_style_text_color(ui->pomodoro_label, lv_color_hex(WRITEROS_ACCENT), 0);
     update_label(ui);
 }
 
@@ -186,4 +187,5 @@ void writeros_ui_pomodoro_action(writeros_ui *ui, ui_action action)
         ui->pomodoro_paused = !ui->pomodoro_paused;
     }
     update_label(ui);
+    writeros_ui_refresh_pomodoro_buttons(ui);
 }

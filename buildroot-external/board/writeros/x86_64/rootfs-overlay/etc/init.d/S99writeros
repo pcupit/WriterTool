@@ -10,6 +10,8 @@ case "$1" in
         if writeros_boot_option writeros.install=1; then
             exit 0
         fi
+        # Loopback is available for local programs. Physical interfaces stay down.
+        ip link set lo up
         for control in /sys/class/backlight/*/brightness; do
             [ -f "$control" ] || continue
             chown root:video "$control" && chmod 0664 "$control"
@@ -41,8 +43,17 @@ case "$1" in
             exit 0
         fi
         echo "WriterOS: data mounted from $device" >"$log"
+        # The share belongs to this internal system disk and its writable data partition.
+        if writeros_boot_option writeros.internal=1 &&
+           [ "$(cat "${root_partition%/*}/removable" 2>/dev/null)" = 0 ]; then
+            case "$root_partition" in
+                */usb[0-9]*/*) ;;
+                *) : >/run/writeros-internal-writable ;;
+            esac
+        fi
         ;;
     stop)
+        rm -f /run/writeros-internal-writable
         if grep -q ' /data ' /proc/mounts; then
             if umount /data 2>"$log"; then
                 echo "WriterOS: data unmounted" >"$log"

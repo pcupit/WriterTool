@@ -9,6 +9,7 @@ int writeros_export_book(const writeros_book *book, const char *book_path, const
 int writeros_export_text(const writeros_book *book, const char *book_path, FILE *output,
                          bool html, writeros_error *error);
 int writeros_import_markdown(const char *path, char **text, writeros_error *error);
+int writeros_import_markdown_book(const char *path, writeros_book **out, writeros_error *error);
 
 typedef bool (*writeros_search_fn)(const writeros_node *node, void *context);
 int writeros_search_book(const writeros_book *book, const char *book_path, const char *query,

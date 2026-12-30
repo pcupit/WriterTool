@@ -55,7 +55,7 @@ static void start_shell(int terminal, const struct passwd *user)
        dup2(terminal, STDIN_FILENO) < 0 || dup2(terminal, STDOUT_FILENO) < 0 || dup2(terminal, STDERR_FILENO) < 0 ||
        !drop_privileges(user, false)) _exit(126);
     if(chdir("/data") != 0 && chdir("/") != 0) _exit(126);
-    (void)write(STDOUT_FILENO, "\033c", 2U);
+    if(write(STDOUT_FILENO, "\033c", 2U) != 2) _exit(126);
     char *const arguments[] = {"bash", "--noprofile", "--rcfile", "/etc/writeros-shell.bashrc", "-i", NULL};
     char *const environment[] = {"HOME=/data", "USER=writeros", "LOGNAME=writeros", "SHELL=/bin/bash",
                                   "TERM=linux", "PATH=/usr/bin:/bin", "PYTHONNOUSERSITE=1", NULL};
@@ -75,7 +75,7 @@ static bool keyboard_return(int writer, int socket, pid_t shell)
     }
 }
 
-static void terminate_shell_children(pid_t app)
+static void terminate_shell_children(pid_t app, pid_t sharing)
 {
     /* Kill only children reparented to this broker when the shell exits. */
     while(true) {
@@ -84,7 +84,7 @@ static void terminate_shell_children(pid_t app)
         int child;
         bool found = false;
         while(fscanf(children, "%d", &child) == 1) {
-            if(child <= 1 || child == app) continue;
+            if(child <= 1 || child == app || child == sharing) continue;
             found = true;
             (void)kill(child, SIGKILL);
             while(waitpid(child, NULL, 0) < 0 && errno == EINTR) {}
@@ -95,7 +95,7 @@ static void terminate_shell_children(pid_t app)
     }
 }
 
-static char run_shell(int writer, int socket, pid_t app, const struct passwd *user)
+static char run_shell(int writer, int socket, pid_t app, pid_t sharing, const struct passwd *user)
 {
     int terminal = open("/dev/tty2", O_RDWR | O_NOCTTY | O_CLOEXEC);
     if(terminal < 0 || ioctl(writer, KDSETMODE, KD_TEXT) != 0 || ioctl(terminal, KDSETMODE, KD_TEXT) != 0 ||
@@ -112,10 +112,24 @@ static char run_shell(int writer, int socket, pid_t app, const struct passwd *us
         (void)kill(shell, SIGKILL);
         while(waitpid(shell, NULL, 0) < 0 && errno == EINTR) {}
     }
-    if(shell > 0) terminate_shell_children(app);
+    if(shell > 0) terminate_shell_children(app, sharing);
     close(terminal);
     if(!writer_mode(writer)) return 'F';
     return shell > 0 ? 'R' : 'E';
+}
+
+/* The network daemon starts after local sign-in and serves a private Unix socket. */
+static pid_t start_network(void)
+{
+    if(getenv("WRITEROS_NETWORK") == NULL) return 0;
+    pid_t network = fork();
+    if(network == 0) {
+        char *const command[] = {"python3", "-I", "/usr/libexec/writeros-network", NULL};
+        char *const environment[] = {"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C", NULL};
+        execve("/usr/bin/python3", command, environment);
+        _exit(127);
+    }
+    return network;
 }
 
 int main(void)
@@ -129,6 +143,7 @@ int main(void)
     if(writer >= 0) (void)ioctl(writer, KDGKBMODE, &old_keyboard);
     bool available = writer >= 0 && access("/dev/tty2", R_OK | W_OK) == 0 &&
                      prctl(PR_SET_CHILD_SUBREAPER, 1L, 0L, 0L, 0L) == 0 && writer_mode(writer);
+    pid_t sharing = start_network();
     pid_t app = fork();
     if(app == 0) {
         close(pair[0]);
@@ -145,12 +160,18 @@ int main(void)
         ssize_t result;
         while((result = read(pair[0], &request, 1U)) != 0) {
             if(result < 0 && errno == EINTR) continue;
-            if(result < 0 || request != 'S') break;
-            char response = run_shell(writer, pair[0], app, user);
+            if(result < 0) break;
+            char response = 'E';
+            if(request == 'S') response = run_shell(writer, pair[0], app, sharing, user);
+            else break;
             if(send(pair[0], &response, 1U, MSG_NOSIGNAL) != 1 || response == 'F') break;
         }
     }
     close(pair[0]);
+    if(sharing > 0) {
+        (void)kill(sharing, SIGTERM);
+        while(waitpid(sharing, NULL, 0) < 0 && errno == EINTR) {}
+    }
     if(writer >= 0) {
         (void)ioctl(writer, KDSETMODE, KD_TEXT);
         (void)ioctl(writer, KDSKBMODE, old_keyboard);

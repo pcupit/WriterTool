@@ -9,6 +9,10 @@
 
 #include <errno.h>
 #include <sys/stat.h>
+#ifdef __linux__
+#include "usb_export.h"
+#include <fcntl.h>
+#endif
 
 #ifdef _WIN32
 #include <direct.h>
@@ -242,7 +246,7 @@ static void test_document_journal(void)
     char page_path[1200];
     char draft_path[1200];
     writeros_error error;
-    writeros_book *book = test_load_sample();
+    writeros_book *book = NULL;
     const char *content_file;
     char *text = NULL;
     bool recovered;
@@ -251,9 +255,14 @@ static void test_document_journal(void)
     size_t missing;
     size_t orphaned;
     fault_context fault = {WRITEROS_SAVE_STAGE_PRIMARY_RENAME};
-    TEST_ASSERT(book != NULL);
-    content_file = book->children[0]->children[0]->children[0]->content_file;
+    content_file = "pages/c3ee1b21-f4ba-4d2c-8522-983cfbe67bb5.md";
     paths(directory, primary, sample, backup);
+    (void)snprintf(sample, sizeof(sample), "%s/app/tests/fixtures/book-v3.json", WRITEROS_SOURCE_ROOT);
+    size_t manifest_size;
+    char *manifest = test_read_file(sample, &manifest_size);
+    TEST_ASSERT(manifest != NULL);
+    TEST_OK(writeros_book_parse(manifest, manifest_size, &book, &error), error);
+    free(manifest);
     (void)snprintf(pages, sizeof(pages), "%s/pages", directory);
     (void)snprintf(page_path, sizeof(page_path), "%s/%s", directory, content_file);
     (void)snprintf(draft_path, sizeof(draft_path), "%s/%s.draft", directory, content_file);
@@ -278,6 +287,20 @@ static void test_document_journal(void)
     free(text);
     TEST_OK(writeros_document_load(primary, content_file, &text, &recovered, &error), error);
     TEST_CHECK(recovered && strcmp(text, "# café\nRecovered draft") == 0);
+    TEST_ASSERT(copy_file_bytes(sample, primary) == 0);
+    writeros_book *converted = NULL;
+    TEST_OK(writeros_book_load(primary, &converted, &error), error);
+    TEST_CHECK(converted->dirty && converted->legacy_storage);
+    TEST_CHECK(strcmp(converted->children[0]->children[0]->children[0]->text, text) == 0);
+    TEST_OK(writeros_book_save(converted, primary, &error), error);
+    writeros_book_destroy(converted);
+    converted = NULL;
+    TEST_OK(writeros_book_load(primary, &converted, &error), error);
+    TEST_CHECK(!converted->legacy_storage && strcmp(converted->children[0]->children[0]->children[0]->text, text) == 0);
+    writeros_book_destroy(converted);
+    char original[1220];
+    (void)snprintf(original, sizeof(original), "%s.legacy", primary);
+    TEST_CHECK(remove(original) == 0);
     TEST_OK(writeros_document_save(primary, content_file, text, &error), error);
     free(text);
     TEST_OK(writeros_document_load(primary, content_file, &text, &recovered, &error), error);
@@ -306,6 +329,27 @@ static bool search_hit(const writeros_node *node, void *context)
     return false;
 }
 
+static void test_external_book_edit(void)
+{
+    char directory[1024], primary[1200], sample[1200], backup[1200];
+    paths(directory, primary, sample, backup);
+    writeros_book *first = NULL;
+    writeros_book *stale = NULL;
+    writeros_error error;
+    TEST_OK(writeros_seed_if_absent(primary, sample, &error), error);
+    TEST_OK(writeros_book_load(primary, &first, &error), error);
+    TEST_OK(writeros_book_load(primary, &stale, &error), error);
+    TEST_OK(writeros_book_set_title(first, "Saved elsewhere", &error), error);
+    TEST_OK(writeros_book_save(first, primary, &error), error);
+    TEST_OK(writeros_book_set_title(stale, "My unsaved title", &error), error);
+    TEST_ERROR(writeros_book_save(stale, primary, &error), WRITEROS_ERROR_NOT_ALLOWED, error);
+    writeros_book_destroy(first);
+    writeros_book_destroy(stale);
+    TEST_OK(writeros_book_load(primary, &first, &error), error);
+    TEST_CHECK(strcmp(first->title, "Saved elsewhere") == 0);
+    writeros_book_destroy(first);
+}
+
 static void test_project_workflow(void)
 {
     char data[1024];
@@ -331,12 +375,26 @@ static void test_project_workflow(void)
     (void)remove(html);
     TEST_OK(writeros_project_start(data, sample, true, first, &book, &error), error);
     TEST_OK(writeros_book_set_title(book, "North & South", &error), error);
-    const writeros_node *page = book->children[0]->children[0]->children[0];
+    writeros_node *page = book->children[0]->children[0]->children[0];
+    writeros_node *marker_page = book->children[0]->children[0]->children[1];
+    writeros_node *prose_page = book->children[0]->children[1]->children[0];
+    static const char prose[] =
+        "The window overlooked cafés and narrow streets where the old stone buildings caught the late afternoon sun. "
+        "A letter lay unopened beside the cold tea.\n\n"
+        "```text\n"
+        "This long line is inside a fenced code block and is preserved even if it extends beyond the usual wrap width.\n"
+        "```\n"
+        "An explicit Markdown line break follows here.  \nNext line.\n";
     TEST_OK(writeros_book_set_synopsis(book, book->children[0], "First scene\nCafé and \"tea\"", &error), error);
     TEST_OK(writeros_book_set_synopsis(book, book->children[0]->children[0], "An opening", &error), error);
     memcpy(book->open_page_id, page->id, sizeof(book->open_page_id));
     book->cursor = 4U;
-    TEST_OK(writeros_document_save(first, page->content_file, "Café & <script>\n", &error), error);
+    TEST_OK(writeros_page_set_text(page, "Café & <script>\n", &error), error);
+    TEST_OK(writeros_book_rename(book, page, "Arrival --> notes", &error), error);
+    TEST_OK(writeros_book_set_synopsis(book, page, "Page -- introduction", &error), error);
+    TEST_OK(writeros_page_set_text(prose_page, prose, &error), error);
+    TEST_OK(writeros_page_set_text(marker_page, "\n<!-- writeros-end-page -->\r\n"
+                                   "\\<!-- writeros-page marker -->\nlast line with no newline", &error), error);
     TEST_OK(writeros_book_save(book, first, &error), error);
     TEST_OK(writeros_project_start(data, sample, true, restored, &other, &error), error);
     TEST_CHECK(strcmp(restored, first) == 0 && strcmp(other->title, "North & South") == 0);
@@ -378,34 +436,65 @@ static void test_project_workflow(void)
     TEST_ERROR(writeros_export_book(book, first, markdown, false, &error), WRITEROS_ERROR_IO, error);
     char *bytes = test_read_file(markdown, &length);
     TEST_ASSERT(bytes != NULL);
-    const char *page1 = strstr(bytes, "*Page 1*");
-    const char *page5 = strstr(bytes, "*Page 5*");
+    const char *page1 = strstr(bytes, "\"page\":1,");
+    const char *page5 = strstr(bytes, "\"page\":5,");
+    const char *footer = strstr(bytes, "<!-- writeros-book-v2\r\n");
     TEST_CHECK(page1 != NULL && page5 != NULL && page1 < page5);
-    TEST_CHECK(strstr(bytes, "## Section 2") != NULL && strstr(bytes, "### Chapter 3") != NULL);
-    TEST_CHECK(strstr(bytes, "Café & <script>") != NULL);
+    TEST_CHECK(footer != NULL && page5 != NULL && page5 < footer);
+    TEST_CHECK(strncmp(bytes, "<!-- writeros-page {", 20U) == 0);
+    TEST_CHECK(strstr(bytes, "Café & <script>\r\n") != NULL);
+    TEST_CHECK(strstr(bytes, " \r\n") != NULL);
+    TEST_CHECK(strstr(bytes, "usual wrap width.\r\n```") != NULL);
+    for(const char *newline = strchr(bytes, '\n'); newline != NULL; newline = strchr(newline + 1, '\n'))
+        TEST_CHECK(newline > bytes && newline[-1] == '\r');
+    char *external = strstr(bytes, "Café & <script>");
+    TEST_ASSERT(external != NULL);
+    memcpy(external, "Café ! <script>", strlen("Café ! <script>"));
+    FILE *external_editor = fopen(markdown, "wb");
+    TEST_ASSERT(external_editor != NULL);
+    TEST_CHECK(fwrite(bytes, 1U, length, external_editor) == length && fclose(external_editor) == 0);
     free(bytes);
+    TEST_OK(writeros_import_markdown_book(markdown, &other, &error), error);
+    TEST_CHECK(strcmp(other->id, book->id) == 0 && strcmp(other->children[0]->synopsis, book->children[0]->synopsis) == 0);
+    const writeros_node *imported_page = writeros_book_find_const(other, page->id);
+    TEST_ASSERT(imported_page != NULL);
+    TEST_CHECK(strcmp(imported_page->title, page->title) == 0 && strcmp(imported_page->synopsis, page->synopsis) == 0);
+    TEST_CHECK(strcmp(imported_page->text, "Café ! <script>\n") == 0);
+    TEST_CHECK(strcmp(writeros_book_find_const(other, marker_page->id)->text,
+                      "\n<!-- writeros-end-page -->\n\\<!-- writeros-page marker -->\nlast line with no newline") == 0);
+    TEST_CHECK(strcmp(writeros_book_find_const(other, prose_page->id)->text, prose) == 0);
+    writeros_book_destroy(other);
+#ifdef __linux__
+    char zip[1200];
+    (void)snprintf(zip, sizeof(zip), "%s/Whole Book.zip", data);
+    int descriptor = open(zip, O_RDWR | O_CREAT | O_TRUNC, 0600);
+    TEST_ASSERT(descriptor >= 0);
+    TEST_OK(writeros_export_to_fd(book, first, descriptor, WRITEROS_EXPORT_ZIP, &error), error);
+    TEST_CHECK(close(descriptor) == 0);
+    TEST_OK(writeros_import_zip_book(zip, &other, &error), error);
+    TEST_CHECK(strcmp(writeros_book_find_const(other, marker_page->id)->text, marker_page->text) == 0);
+    writeros_book_destroy(other);
+#endif
     bytes = test_read_file(html, &length);
     TEST_ASSERT(bytes != NULL);
     TEST_CHECK(strstr(bytes, "North &amp; South") != NULL && strstr(bytes, "Café &amp; &lt;script&gt;") != NULL);
     TEST_CHECK(strstr(bytes, "<footer>Page 5</footer>") != NULL);
     free(bytes);
-    TEST_OK(writeros_document_save(first, page->content_file, "Newer text", &error), error);
+    TEST_OK(writeros_page_set_text(page, "Newer text", &error), error);
+    book->dirty = true;
+    TEST_OK(writeros_book_save(book, first, &error), error);
     writeros_set_persistence_fault_injector(fail_stage, &copy_fault);
     int restore_result = writeros_snapshot_restore(first, backup, book, &other, &error);
     writeros_set_persistence_fault_injector(NULL, NULL);
     TEST_CHECK(restore_result != 0 && other == NULL);
-    char *restored_text;
-    bool recovered;
-    TEST_OK(writeros_document_load(first, page->content_file, &restored_text, &recovered, &error), error);
-    TEST_CHECK(strcmp(restored_text, "Newer text") == 0);
-    free(restored_text);
+    TEST_OK(writeros_book_load(first, &other, &error), error);
+    TEST_CHECK(strcmp(writeros_book_find_const(other, page->id)->text, "Newer text") == 0);
+    writeros_book_destroy(other);
     TEST_OK(writeros_snapshot_restore(first, backup, book, &other, &error), error);
     const writeros_node *restored_page = writeros_book_find_const(other, page->id);
     TEST_ASSERT(restored_page != NULL);
-    TEST_CHECK(strcmp(restored_page->content_file, page->content_file) != 0);
-    TEST_OK(writeros_document_load(first, restored_page->content_file, &restored_text, &recovered, &error), error);
-    TEST_CHECK(strcmp(restored_text, "Café & <script>\n") == 0);
-    free(restored_text);
+    TEST_CHECK(restored_page->content_file == NULL);
+    TEST_CHECK(strcmp(restored_page->text, "Café & <script>\n") == 0);
     writeros_book_destroy(other);
     TEST_OK(writeros_project_archive(first, true, &error), error);
     TEST_OK(writeros_project_start(data, sample, true, restored, &other, &error), error);
@@ -466,10 +555,15 @@ static void test_global_settings(void)
     TEST_CHECK(book == NULL && path[0] == '\0');
     TEST_OK(writeros_settings_load(data, false, &settings, &error), error);
     TEST_CHECK(settings.library_open && settings.focus_minutes == 25U && settings.break_minutes == 5U);
+    TEST_CHECK(settings.splash_seconds == WRITEROS_SPLASH_DEFAULT_SECONDS);
+    settings.splash_seconds = 4U;
     settings.focus_minutes = 11U;
     settings.break_minutes = 3U;
     settings.font = WRITEROS_FONT_LITERATA;
     settings.font_size = 24U;
+    TEST_CHECK(writeros_colour_parse("#B12c2F", &settings.colours.rgb[WRITEROS_MENU_BACKGROUND]));
+    TEST_CHECK(!writeros_colour_parse("#12345z", &settings.colours.rgb[WRITEROS_MENU_BACKGROUND]));
+    settings.colours.rgb[WRITEROS_EDITOR_TEXT] = 0xfefcf8U;
     TEST_OK(writeros_settings_save(data, &settings, &error), error);
     TEST_CHECK(remove(marker) == 0);
     TEST_OK(writeros_project_start(data, sample, true, path, &book, &error), error);
@@ -477,6 +571,13 @@ static void test_global_settings(void)
     TEST_OK(writeros_settings_load(data, false, &settings, &error), error);
     TEST_CHECK(settings.library_open && settings.focus_minutes == 11U && settings.break_minutes == 3U &&
                settings.font == WRITEROS_FONT_LITERATA && settings.font_size == 24U);
+    TEST_CHECK(settings.colours.rgb[WRITEROS_MENU_BACKGROUND] == 0xb12c2fU &&
+               settings.colours.rgb[WRITEROS_EDITOR_TEXT] == 0xfefcf8U);
+    TEST_CHECK(settings.splash_seconds == 4U);
+    settings.splash_seconds = 0U;
+    TEST_OK(writeros_settings_save(data, &settings, &error), error);
+    TEST_OK(writeros_settings_load(data, false, &settings, &error), error);
+    TEST_CHECK(settings.splash_seconds == WRITEROS_SPLASH_DEFAULT_SECONDS);
 }
 
 static void test_organizer_clipboard(void)
@@ -494,20 +595,16 @@ static void test_organizer_clipboard(void)
     TEST_OK(writeros_book_rename(book, section, "", &error), error);
     TEST_CHECK(section->number == 1U && section->title[0] == '\0' && chapter->number == 1U);
     TEST_OK(writeros_book_set_synopsis(book, page, "Keep this summary", &error), error);
-    TEST_OK(writeros_document_save(primary, page->content_file, "Original text", &error), error);
+    TEST_OK(writeros_page_set_text(page, "Original text", &error), error);
 
     writeros_node *pages[] = {chapter->children[1], page};
     writeros_clipboard *copied = writeros_clipboard_capture(book, primary, pages, 2U, false, &error);
     TEST_ASSERT(copied != NULL);
-    TEST_OK(writeros_document_save(primary, page->content_file, "Changed after copying", &error), error);
+    TEST_OK(writeros_page_set_text(page, "Changed after copying", &error), error);
     TEST_ERROR(writeros_clipboard_paste(copied, book, primary, destination, &first, &error), WRITEROS_ERROR_NOT_ALLOWED, error);
     TEST_OK(writeros_clipboard_paste(copied, book, primary, destination->children[0], &first, &error), error);
     TEST_CHECK(strcmp(first->id, page->id) != 0 && strcmp(first->synopsis, "Keep this summary") == 0 && first->number == 6U);
-    char *text;
-    bool recovered;
-    TEST_OK(writeros_document_load(primary, first->content_file, &text, &recovered, &error), error);
-    TEST_CHECK(strcmp(text, "Original text") == 0);
-    free(text);
+    TEST_CHECK(strcmp(first->text, "Original text") == 0);
     writeros_clipboard_destroy(copied);
 
     writeros_node *chapters[] = {section->children[1], chapter};
@@ -624,6 +721,7 @@ void register_persistence_tests(void)
     writeros_run_test("persistence/corrupt-recovery", test_corrupt_recovery);
     writeros_run_test("persistence/missing-backup", test_missing_backup);
     writeros_run_test("persistence/page-journal-and-project-check", test_document_journal);
+    writeros_run_test("persistence/external-book-edit", test_external_book_edit);
     writeros_run_test("persistence/project-workflow", test_project_workflow);
     writeros_run_test("persistence/global-settings", test_global_settings);
     writeros_run_test("persistence/organizer-clipboard", test_organizer_clipboard);

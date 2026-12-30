@@ -4,8 +4,12 @@ set -eu
 board_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 # The generic skeleton provides resolver/network placeholders for broad-purpose
-# systems. WriterOS has no configured network interfaces or resolver.
-rm -f -- "$TARGET_DIR/etc/resolv.conf" "$TARGET_DIR/etc/init.d/S40network"
+# systems. The wired sharing controller is the sole entry point for network services.
+rm -f -- "$TARGET_DIR/etc/resolv.conf" "$TARGET_DIR/etc/init.d/S40network" \
+    "$TARGET_DIR"/etc/init.d/S*hostapd "$TARGET_DIR"/etc/init.d/S*dnsmasq \
+    "$TARGET_DIR/etc/init.d/S91smb" \
+    "$TARGET_DIR"/etc/init.d/S*wpa_supplicant \
+    "$TARGET_DIR/etc/hostapd.conf" "$TARGET_DIR/etc/dnsmasq.conf"
 # The system partition is read-only and the data partition mounts in S99writeros.
 rm -f -- "$TARGET_DIR/etc/init.d/S01seedrng"
 network_dir="$TARGET_DIR/etc/network"
@@ -38,5 +42,7 @@ install -m 0755 "$board_dir/writeros-supervisor" "$TARGET_DIR/usr/sbin/writeros-
 install -m 0755 "$board_dir/writeros-install.sh" "$TARGET_DIR/usr/sbin/writeros-install"
 install -m 0755 "$board_dir/writeros-usb.sh" "$TARGET_DIR/usr/sbin/writeros-usb"
 install -D -m 0644 "$board_dir/writeros-storage.sh" "$TARGET_DIR/usr/libexec/writeros-storage.sh"
+install -D -m 0644 "$board_dir/writeros-efi.sh" "$TARGET_DIR/usr/libexec/writeros-efi.sh"
 install -D -m 0755 "$board_dir/writeros-bell.sh" "$TARGET_DIR/usr/libexec/writeros-bell"
+install -D -m 0755 "$board_dir/writeros-dhcp.sh" "$TARGET_DIR/usr/libexec/writeros-dhcp"
 

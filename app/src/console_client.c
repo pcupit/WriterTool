@@ -1,4 +1,5 @@
 #include "console_client.h"
+#include "core_internal.h"
 #include "writeros/projects.h"
 
 #include <errno.h>
@@ -9,6 +10,8 @@
 #include <string.h>
 #include <sys/inotify.h>
 #include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 int writeros_console_descriptor(void)
@@ -28,9 +31,9 @@ int writeros_console_descriptor(void)
     return fd;
 }
 
-char writeros_console_switch(int fd)
+static char broker_request(int fd, char request)
 {
-    if(send(fd, "S", 1U, MSG_NOSIGNAL) != 1) return 'F';
+    if(send(fd, &request, 1U, MSG_NOSIGNAL) != 1) return 'F';
     char response;
     ssize_t result;
     do result = read(fd, &response, 1U);
@@ -38,11 +41,42 @@ char writeros_console_switch(int fd)
     return result == 1 ? response : 'F';
 }
 
+char writeros_console_switch(int fd)
+{
+    return broker_request(fd, 'S');
+}
+
+bool writeros_network_request(char action, const char *ssid, const char *password)
+{
+    unsigned char request[97] = {(unsigned char)action};
+    size_t size = 1U;
+    if(action == 'C') {
+        if(ssid == NULL || password == NULL) return false;
+        size_t name = strlen(ssid), key = strlen(password);
+        if(name == 0U || name > 32U || key < 8U || key > 63U) return false;
+        request[1] = (unsigned char)name;
+        memcpy(request + 2U, ssid, name);
+        memcpy(request + 2U + name, password, key);
+        size = 2U + name + key;
+    }
+    int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+    if(fd < 0) return false;
+    const struct sockaddr_un control = {.sun_family = AF_UNIX, .sun_path = "/run/writeros-network/control"};
+    const struct timeval limit = {.tv_sec = 2};
+    char response;
+    bool ok = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit)) == 0 &&
+              connect(fd, (const struct sockaddr *)&control, sizeof(control)) == 0 &&
+              send(fd, request, size, MSG_NOSIGNAL) == (ssize_t)size &&
+              recv(fd, &response, 1U, 0) == 1 && response == 'K';
+    (void)close(fd);
+    return ok;
+}
+
 writeros_book_watch writeros_console_watch(const char *book_path)
 {
     writeros_book_watch watch = {.fd = -1};
     if(book_path == NULL) return watch;
-    char folder[WRITEROS_PROJECT_PATH], pages[WRITEROS_PROJECT_PATH + 8U];
+    char folder[WRITEROS_PROJECT_PATH];
     int length = snprintf(folder, sizeof(folder), "%s", book_path);
     if(length < 0 || (size_t)length >= sizeof(folder)) return watch;
     char *slash = strrchr(folder, '/');
@@ -50,13 +84,12 @@ writeros_book_watch writeros_console_watch(const char *book_path)
     if(slash == NULL) (void)snprintf(folder, sizeof(folder), ".");
     else if(slash == folder) folder[1] = '\0';
     else *slash = '\0';
-    (void)snprintf(pages, sizeof(pages), "%s/pages", folder);
     watch.fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if(watch.fd < 0) return watch;
     uint32_t mask = IN_ONLYDIR | IN_DONT_FOLLOW | IN_CLOSE_WRITE | IN_MODIFY | IN_MOVED_TO | IN_MOVED_FROM |
                     IN_ATTRIB | IN_CREATE | IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT;
     watch.book = inotify_add_watch(watch.fd, folder, mask);
-    if(watch.book < 0 || (inotify_add_watch(watch.fd, pages, mask) < 0 && errno != ENOENT)) {
+    if(watch.book < 0) {
         (void)close(watch.fd);
         watch.fd = -1;
     }
@@ -79,7 +112,7 @@ bool writeros_console_changed(writeros_book_watch *watch)
         for(size_t offset = 0; offset < (size_t)result;) {
             const struct inotify_event *event = (const struct inotify_event *)(bytes + offset);
             if(event->wd != watch->book || event->len == 0U || strcmp(event->name, watch->manifest) == 0 ||
-               strcmp(event->name, "pages") == 0 || strcmp(event->name, ".book.json.bak") == 0) {
+               strcmp(event->name, ".book.json.bak") == 0) {
                 changed = true;
                 break;
             }

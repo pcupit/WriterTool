@@ -1,0 +1,25 @@
+From 3eac27c5fccf93d2d6e634d6fe2a76d06708ec6e Mon Sep 17 00:00:00 2001
+From: kmicki <1463619+kmicki@users.noreply.github.com>
+Subject: [PATCH] get_entry: return on a matching entry
+
+On efibootmgr 18, looking up an entry fails if it is followed by a
+different one in the list. The installer can then fail to activate an
+existing WriterOS entry even when efibootmgr lists it.
+
+Upstream: https://github.com/rhboot/efibootmgr/commit/3eac27c5fccf93d2d6e634d6fe2a76d06708ec6e
+Signed-off-by: kmicki <1463619+kmicki@users.noreply.github.com>
+---
+ src/efibootmgr.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/efibootmgr.c b/src/efibootmgr.c
+--- a/src/efibootmgr.c
++++ b/src/efibootmgr.c
+@@ -1125,6 +1125,7 @@ get_entry(list_t *entries, uint16_t num)
+ 			entry = NULL;
+ 			continue;
+ 		}
++		return entry;
+ 	}
+ 
+ 	return entry;

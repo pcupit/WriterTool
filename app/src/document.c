@@ -143,7 +143,9 @@ typedef struct {
 
 static void collect_pages(const writeros_node *node, page_entry *entries, size_t *count)
 {
-    if(node->type == WRITEROS_NODE_PAGE) entries[(*count)++].name = node->content_file + 6U;
+    if(node->type == WRITEROS_NODE_PAGE && node->content_file != NULL) {
+        entries[(*count)++].name = node->content_file + 6U;
+    }
     for(size_t index = 0U; index < node->child_count; ++index) collect_pages(node->children[index], entries, count);
 }
 

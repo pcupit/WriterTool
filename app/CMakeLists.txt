@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(writeros VERSION 12.0.0 LANGUAGES C)
+project(writeros VERSION 15.1.2 LANGUAGES C)
 set_source_files_properties(src/main.c src/ui_dialog.c PROPERTIES
     COMPILE_DEFINITIONS "WRITEROS_VERSION=\"${PROJECT_VERSION}\"")
 
@@ -116,13 +116,18 @@ endif()
 
 set(WRITEROS_UI_SOURCES
     src/ui_shell.c src/ui_menu.c src/ui_organizer.c src/ui_detail.c src/ui_dialog.c src/ui_projects.c src/power.c src/theme.c
-    src/ui_search.c src/ui_scrollbar.c src/ui_pomodoro.c src/ui_font.c src/ui_console.c
+    src/ui_search.c src/ui_scrollbar.c src/ui_pomodoro.c src/ui_toolbar.c src/ui_font.c src/ui_console.c src/ui_network.c
+    src/ui_colours.c src/splash.c
     fonts/writeros_symbols_14.c fonts/writeros_symbols_16.c
     fonts/writeros_symbols_18.c fonts/writeros_symbols_24.c
     fonts/writeros_editor_18.c
 )
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(writeros_core PRIVATE src/usb_export.c)
+    if(WRITEROS_BUILD_TESTS AND NOT WRITEROS_BUILD_TARGET)
+        target_compile_definitions(writeros_core PRIVATE
+            WRITEROS_ARCHIVE_HELPER="${CMAKE_CURRENT_SOURCE_DIR}/scripts/export-book.py")
+    endif()
     list(APPEND WRITEROS_UI_SOURCES src/ui_usb_export.c)
 endif()
 set(WRITEROS_LV_CONF_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../buildroot-external/package/lvgl-writeros")
@@ -143,13 +148,15 @@ if(WRITEROS_BUILD_TARGET)
     )
     target_include_directories(writeros PRIVATE include src)
     target_compile_definitions(writeros PRIVATE WRITEROS_APPLIANCE)
-    target_link_libraries(writeros PRIVATE writeros_core PkgConfig::LVGL PkgConfig::LIBDRM PkgConfig::LIBINPUT PkgConfig::LIBUDEV)
+    target_link_libraries(writeros PRIVATE writeros_core PkgConfig::LVGL PkgConfig::LIBDRM PkgConfig::LIBINPUT PkgConfig::LIBUDEV m)
     target_compile_options(writeros PRIVATE ${WRITEROS_WARNING_FLAGS})
     install(TARGETS writeros RUNTIME DESTINATION bin)
     add_executable(writeros-console src/console_broker.c)
     target_compile_options(writeros-console PRIVATE ${WRITEROS_WARNING_FLAGS})
     install(TARGETS writeros-console RUNTIME DESTINATION libexec)
     install(FILES scripts/export-book.py DESTINATION libexec RENAME writeros-export-book)
+    install(FILES scripts/login.py DESTINATION libexec RENAME writeros-login)
+    install(FILES scripts/network.py DESTINATION libexec RENAME writeros-network)
 endif()
 
 if(WRITEROS_UI_SYNTAX)
@@ -175,7 +182,7 @@ if(WRITEROS_BUILD_TESTS AND WRITEROS_LVGL_SOURCE_DIR)
     target_compile_definitions(lvgl PUBLIC WRITEROS_HOST_UI LV_CONF_INCLUDE_SIMPLE)
     add_executable(writeros_ui_smoke tests/test_ui_smoke.c ${WRITEROS_UI_SOURCES})
     target_include_directories(writeros_ui_smoke PRIVATE src "${WRITEROS_LV_CONF_DIR}")
-    target_link_libraries(writeros_ui_smoke PRIVATE writeros_core lvgl)
+    target_link_libraries(writeros_ui_smoke PRIVATE writeros_core lvgl $<$<NOT:$<PLATFORM_ID:Windows>>:m>)
     target_compile_definitions(writeros_ui_smoke PRIVATE WRITEROS_FONT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fonts")
     target_compile_options(writeros_ui_smoke PRIVATE ${WRITEROS_WARNING_FLAGS})
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/ui-test-data")

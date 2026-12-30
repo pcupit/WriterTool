@@ -48,25 +48,33 @@ if command -v git >/dev/null && [ -e "$repo/.git" ] &&
     [ -z "$(git -C "$repo" status --porcelain)" ]; then
     revision=$(git -C "$repo" rev-parse HEAD)
 fi
+# The upstream Buildroot tarball must report its own version, not the enclosing WriterOS tag.
+export GIT_CEILING_DIRECTORIES="$repo${GIT_CEILING_DIRECTORIES:+:$GIT_CEILING_DIRECTORIES}"
 
 # Keep the policy floor for older, pinned dependencies when the host uses CMake 4.
 export CMAKE_POLICY_VERSION_MINIMUM="${CMAKE_POLICY_VERSION_MINIMUM:-3.5}"
 
-# Ubuntu may select uutils install by default. Use its GNU counterpart locally.
-if command -v gnuinstall >/dev/null 2>&1 && install --version | grep -q 'uutils'; then
-    host_tools="$repo/out/host-tools"
-    mkdir -p -- "$host_tools"
-    ln -sfn -- "$(command -v gnuinstall)" "$host_tools/install"
-    export PATH="$host_tools:$PATH"
-fi
+# Some Ubuntu hosts use uutils. Perl Configure captures date's reproducibility
+# warning as shell code, and several package recipes require GNU install.
+for tool in install date; do
+    if command -v "gnu$tool" >/dev/null 2>&1 && "$tool" --version | grep -q 'uutils'; then
+        host_tools="$repo/out/host-tools"
+        mkdir -p -- "$host_tools"
+        ln -sfn -- "$(command -v "gnu$tool")" "$host_tools/$tool"
+        case ":$PATH:" in
+            *":$host_tools:"*) ;;
+            *) export PATH="$host_tools:$PATH" ;;
+        esac
+    fi
+done
 
-chmod +x "$repo"/scripts/*.sh
-chmod +x "$repo"/buildroot-external/board/writeros/x86_64/*.sh
+chmod +x "$repo"/buildroot-external/board/writeros/x86_64/post-build.sh \
+    "$repo"/buildroot-external/board/writeros/x86_64/post-image.sh
 chmod +x "$repo"/buildroot-external/board/writeros/x86_64/writeros-supervisor
 chmod +x "$repo"/buildroot-external/board/writeros/x86_64/rootfs-overlay/etc/init.d/S99writeros
 
-buildroot=$($repo/scripts/fetch-buildroot.sh)
-download_root=$($repo/scripts/fetch-kernel.sh)
+buildroot=$(sh "$repo/scripts/fetch-buildroot.sh")
+download_root=$(sh "$repo/scripts/fetch-kernel.sh")
 if [ "$variant" = production ]; then
     output="$repo/out/buildroot-output"
     defconfig=writeros_x86_64_defconfig

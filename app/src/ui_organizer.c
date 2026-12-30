@@ -65,11 +65,30 @@ static bool contains_edited_page(const writeros_ui *ui, const writeros_node *nod
     return false;
 }
 
-static void color_title(ui_row *row, bool selected)
+static void color_title(const writeros_ui *ui, ui_row *row, bool selected)
 {
-    lv_color_t color = row->edited ? lv_color_hex(selected ? 0xabef9a : 0x146334) :
-                                    lv_color_hex(selected ? 0xffffff : 0x222522);
+    bool dark = lv_color_brightness(lv_color_hex(ui->colours.rgb[WRITEROS_ORGANIZER_BACKGROUND])) < 110U;
+    lv_color_t color = row->edited ? lv_color_hex(selected || dark ? 0xabef9a : 0x146334) :
+                                    lv_color_hex(selected ? 0xffffff : ui->colours.rgb[WRITEROS_ORGANIZER_TEXT]);
     lv_obj_set_style_text_color(row->title, color, 0);
+}
+
+static void row_colours(writeros_ui *ui, ui_row *row, bool highlight)
+{
+    lv_color_t foreground = lv_color_hex(ui->colours.rgb[WRITEROS_ORGANIZER_TEXT]);
+    lv_color_t background = lv_color_hex(ui->colours.rgb[WRITEROS_ORGANIZER_BACKGROUND]);
+    color_title(ui, row, highlight);
+    lv_obj_set_style_text_color(lv_obj_get_child(row->object, 0),
+                                highlight ? lv_color_hex(0xffffff) : foreground, 0);
+    lv_obj_set_style_bg_color(row->object, lv_color_mix(foreground, background, 26U), LV_STATE_HOVERED);
+}
+
+void writeros_ui_organizer_colours(writeros_ui *ui)
+{
+    for(size_t index = 0; index < ui->row_count; ++index) {
+        ui_row *row = &ui->rows[index];
+        row_colours(ui, row, ui->batch_selecting ? row->marked : row->node == ui->selection);
+    }
 }
 
 void writeros_ui_organizer_note_edit(writeros_ui *ui, const writeros_node *page)
@@ -79,7 +98,7 @@ void writeros_ui_organizer_note_edit(writeros_ui *ui, const writeros_node *page)
         for(const writeros_node *node = page; node != NULL && !row->edited; node = node->parent) {
             if(row->node == node) {
                 row->edited = true;
-                color_title(row, ui->batch_selecting ? row->marked : row->node == ui->selection);
+                color_title(ui, row, ui->batch_selecting ? row->marked : row->node == ui->selection);
             }
         }
     }
@@ -111,10 +130,8 @@ static void add_row(writeros_ui *ui, writeros_node *node, size_t depth)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_text_color(row, lv_color_hex(0x222522), 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(0xdedbd3), LV_STATE_HOVERED);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_HOVERED);
-    lv_obj_set_style_bg_color(row, lv_color_hex(0x315c4b), LV_STATE_USER_1);
+    lv_obj_set_style_bg_color(row, lv_color_hex(WRITEROS_ACCENT), LV_STATE_USER_1);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_USER_1);
     lv_obj_set_style_text_color(row, lv_color_hex(0xffffff), LV_STATE_USER_1);
     writeros_style_focusable(row);
@@ -163,13 +180,11 @@ void writeros_ui_organizer_rebuild(writeros_ui *ui)
     header = lv_label_create(ui->organizer_rows);
     lv_label_set_text(header, "Organizer");
     lv_obj_set_style_text_font(header, &writeros_font_18, 0);
-    lv_obj_set_style_text_color(header, lv_color_hex(0x222522), 0);
     lv_obj_set_style_pad_bottom(header, 8, 0);
     for(size_t index = 0U; index < ui->book->child_count; ++index) visible += visible_count_node(ui, ui->book->children[index]);
     if(visible == 0U) {
         lv_obj_t *empty = lv_label_create(ui->organizer_rows);
         lv_label_set_text(empty, "No structure yet\nUse Structure to add an item");
-        lv_obj_set_style_text_color(empty, lv_color_hex(0x626861), 0);
         ui->rebuilding_rows = false;
         return;
     }
@@ -190,8 +205,7 @@ void writeros_ui_organizer_refresh_selection(writeros_ui *ui)
         ui_row *row = &ui->rows[index];
         bool active = row->node == ui->selection;
         bool highlight = ui->batch_selecting ? row->marked : active;
-        color_title(row, highlight);
-        lv_obj_set_style_text_color(lv_obj_get_child(row->object, 0), lv_color_hex(highlight ? 0xffffff : 0x626861), 0);
+        row_colours(ui, row, highlight);
         if(highlight) lv_obj_add_state(row->object, LV_STATE_USER_1);
         else lv_obj_remove_state(row->object, LV_STATE_USER_1);
         if(active) lv_obj_scroll_to_view_recursive(row->object, LV_ANIM_OFF);
@@ -262,9 +276,10 @@ bool writeros_ui_organizer_clipboard_enabled(writeros_ui *ui, ui_action action)
 
 void writeros_ui_organizer_clipboard_action(writeros_ui *ui, ui_action action)
 {
-    if(!writeros_ui_organizer_clipboard_enabled(ui, action) || !writeros_ui_page_flush(ui, false)) return;
+    if(!writeros_ui_organizer_clipboard_enabled(ui, action) || !writeros_ui_page_flush(ui)) return;
     writeros_error error;
     if(action == UI_ACTION_PASTE) {
+        /* M13-02: Cut keeps the original IDs and text; Paste makes the move one undoable edit. */
         char *snapshot = writeros_ui_structure_snapshot(ui);
         if(snapshot == NULL) return;
         writeros_node *first;
@@ -279,7 +294,9 @@ void writeros_ui_organizer_clipboard_action(writeros_ui *ui, ui_action action)
         }
         writeros_ui_structure_record(ui, snapshot);
         ui->selection = first;
-        if(first->parent != NULL) writeros_ui_set_expanded(ui, first->parent, true);
+        for(writeros_node *parent = first->parent; parent != NULL; parent = parent->parent) {
+            writeros_ui_set_expanded(ui, parent, true);
+        }
         writeros_ui_render(ui);
         for(size_t index = 0U; index < ui->row_count; ++index) {
             if(ui->rows[index].node == first) lv_group_focus_obj(ui->rows[index].object);

@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-WRITEROS_APP_VERSION = 12.0.0
+WRITEROS_APP_VERSION = 15.1.2
 WRITEROS_APP_SITE = $(BR2_EXTERNAL_WRITEROS_PATH)/../app
 WRITEROS_APP_SITE_METHOD = local
 WRITEROS_APP_LICENSE = MIT, Bitstream Vera and Arev (DejaVu), OFL-1.1 (Literata and Source Serif 4)

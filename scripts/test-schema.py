@@ -7,7 +7,7 @@ import json
 import re
 import runpy
 import sys
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 try:
     import jsonschema
@@ -21,7 +21,7 @@ UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
 def validate_book(book, validator):
     validator.validate(book)
     ids: set[str] = set()
-    paths: set[str] = set()
+    pages: list[str] = []
     node_count = 0
 
     def remember_id(value: str) -> None:
@@ -43,11 +43,9 @@ def validate_book(book, validator):
         assert node_type == {"project": "section", "section": "chapter", "chapter": "page"}[parent_type]
         if node_type == "page":
             assert not children
-            content = str(node["contentFile"])
-            path = PurePosixPath(content)
-            assert not path.is_absolute() and ".." not in path.parts and "\\" not in content
-            assert content not in paths
-            paths.add(content)
+            text = str(node["text"])
+            assert len(text.encode("utf-8")) <= 65536
+            pages.append(text)
         for child in children:
             assert isinstance(child, dict)
             visit(child, depth + 1, node_type)
@@ -56,7 +54,7 @@ def validate_book(book, validator):
     remember_id(project["id"])
     for root in project["children"]:
         visit(root, 1, "project")
-    return node_count, paths
+    return node_count, pages
 
 
 def main() -> int:
@@ -69,17 +67,18 @@ def main() -> int:
 
     generator = runpy.run_path(str(ROOT / "scripts" / "generate-bigtestbook.py"))
     files = dict(generator["book_files"]())
-    book = json.loads(files.pop("book.json"))
-    _, paths = validate_book(book, validator)
+    assert set(files) == {"book.json"}
+    book = json.loads(files["book.json"])
+    _, pages = validate_book(book, validator)
     project = book["project"]
     assert project["title"] == "BigTestBook"
     section, = project["children"]
     assert len(section["children"]) == 10
     assert all(len(chapter["children"]) == 80 for chapter in section["children"])
-    assert set(files) == paths and len(paths) == 800
-    word_counts = [len(content.decode("utf-8").split()) for content in files.values()]
+    assert len(pages) == 800
+    word_counts = [len(text.split()) for text in pages]
     assert all(count == 250 for count in word_counts) and sum(word_counts) == 200_000
-    assert len(set(files.values())) == 800
+    assert len(set(pages)) == 800
     print("BigTestBook schema and content: PASS (10 chapters, 800 pages, 200,000 words)")
     return 0
 

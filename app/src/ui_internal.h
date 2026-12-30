@@ -12,6 +12,8 @@
 
 #include <lvgl/lvgl.h>
 
+#define WRITEROS_ACCENT 0x427762U
+
 typedef enum {
     UI_ACTION_SAVE = 0,
     UI_ACTION_RELOAD,
@@ -26,8 +28,6 @@ typedef enum {
     UI_ACTION_SCROLL_TOP,
     UI_ACTION_SCROLL_BOTTOM,
     UI_ACTION_DELETE,
-    UI_ACTION_MARK_MOVE,
-    UI_ACTION_MOVE_HERE,
     UI_ACTION_UNDO,
     UI_ACTION_REDO,
     UI_ACTION_TEXT_UNDO,
@@ -55,6 +55,7 @@ typedef enum {
     UI_ACTION_EXPORT_WORD,
     UI_ACTION_EXPORT_ZIP,
     UI_ACTION_IMPORT_PAGE,
+    UI_ACTION_IMPORT_BOOK,
     UI_ACTION_SNAPSHOT,
     UI_ACTION_HISTORY,
     UI_ACTION_SEARCH,
@@ -70,7 +71,21 @@ typedef enum {
     UI_ACTION_TIMER_STOP,
     UI_ACTION_POWER,
     UI_ACTION_CONSOLE,
-    UI_ACTION_CONSOLE_SHORTCUT
+    UI_ACTION_CONSOLE_SHORTCUT,
+    UI_ACTION_WIFI,
+    UI_ACTION_BOOK_SHARING,
+    UI_ACTION_COLOURS,
+    UI_ACTION_MARKDOWN_MENU,
+    UI_ACTION_MD_BOLD,
+    UI_ACTION_MD_ITALIC,
+    UI_ACTION_MD_CODE,
+    UI_ACTION_MD_LINK,
+    UI_ACTION_MD_HEADING,
+    UI_ACTION_MD_SUBHEADING,
+    UI_ACTION_MD_QUOTE,
+    UI_ACTION_MD_BULLETS,
+    UI_ACTION_MD_NUMBERED,
+    UI_ACTION_MD_CODE_BLOCK
 } ui_action;
 
 typedef enum { UI_SEARCH_BOOK, UI_SEARCH_SELECTION, UI_SEARCH_PAGE } ui_search_scope;
@@ -116,6 +131,11 @@ struct writeros_ui {
     bool exit_requested;
     bool console_available;
     bool console_requested;
+    writeros_network_fn network_request;
+    bool internal_sharing;
+    lv_obj_t *wired_icon;
+    lv_obj_t *wifi_icon;
+    lv_timer_t *network_timer;
     bool external_book_change;
     bool read_only_before_conflict;
     uint32_t shell_shortcut;
@@ -126,7 +146,9 @@ struct writeros_ui {
     lv_indev_t *keyboard;
     lv_obj_t *screen;
     lv_obj_t *top_bar;
+    lv_obj_t *toolbar;
     lv_obj_t *navigation[3];
+    lv_obj_t *pomodoro_buttons[3];
     lv_obj_t *menu_backdrop;
     lv_obj_t *menu_anchor;
     lv_obj_t *menu_popup;
@@ -138,13 +160,13 @@ struct writeros_ui {
     lv_obj_t *page_summary;
     lv_obj_t *page_summary_text;
     lv_obj_t *editor;
+    lv_obj_t *markdown_button;
     lv_obj_t *preview;
     lv_obj_t *page_count;
     lv_timer_t *autosave;
     writeros_page_writer *page_writer;
     writeros_session *session;
-    char page_file[64];
-    char move_id[WRITEROS_UUID_STRING_SIZE];
+    char page_id[WRITEROS_UUID_STRING_SIZE];
     char *page_text;
     char *clipboard;
     writeros_clipboard *organizer_clipboard;
@@ -155,23 +177,20 @@ struct writeros_ui {
     size_t marked_count;
     uint32_t modifiers;
     writeros_font_family editor_family;
+    writeros_colours colours;
     uint32_t editor_size;
     lv_font_t *editor_font;
     void *editor_font_bytes;
     uint32_t selection_anchor;
     uint32_t page_cursor;
     uint32_t last_edit;
-    uint32_t journal_started;
+    uint32_t page_dirty_since;
     uint32_t last_save_failure;
     uint64_t page_revision;
     uint64_t structure_revision;
     uint32_t last_structure_edit;
-    uint32_t last_structure_failure;
     bool page_write_pending;
     bool page_dirty;
-    bool journal_pending;
-    bool draft_failed;
-    bool page_recovered;
     bool grouping_edit;
     bool changing_editor;
     bool restoring_editor;
@@ -210,6 +229,12 @@ void writeros_style_panel(lv_obj_t *object);
 void writeros_style_focusable(lv_obj_t *object);
 void writeros_style_primary(lv_obj_t *object);
 void writeros_style_danger(lv_obj_t *object);
+void writeros_ui_apply_colours(writeros_ui *ui, const writeros_colours *colours);
+void writeros_ui_editor_colours(writeros_ui *ui);
+void writeros_ui_organizer_colours(writeros_ui *ui);
+void writeros_ui_colours_dialog(writeros_ui *ui);
+void writeros_ui_open_markdown_menu(writeros_ui *ui, int32_t x, int32_t y);
+void writeros_ui_markdown_format(writeros_ui *ui, ui_action action);
 
 void writeros_ui_render(writeros_ui *ui);
 void writeros_ui_organizer_rebuild(writeros_ui *ui);
@@ -224,7 +249,7 @@ void writeros_ui_attach_scrollbar(lv_obj_t *target, lv_obj_t *content);
 void writeros_ui_detail_rebuild(writeros_ui *ui);
 void writeros_ui_page_dispose(writeros_ui *ui);
 void writeros_ui_page_wait(writeros_ui *ui);
-bool writeros_ui_page_flush(writeros_ui *ui, bool commit_recovered);
+bool writeros_ui_page_flush(writeros_ui *ui);
 bool writeros_ui_editor_key(writeros_ui *ui, writeros_key key, uint32_t modifiers);
 bool writeros_ui_text_history_enabled(const writeros_ui *ui, bool redo);
 void writeros_ui_text_history(writeros_ui *ui, bool redo);
@@ -250,7 +275,9 @@ void writeros_ui_select(writeros_ui *ui, writeros_node *node);
 bool writeros_ui_focus_node(writeros_ui *ui, writeros_node *node);
 bool writeros_ui_reveal_node(writeros_ui *ui, writeros_node *node);
 void writeros_ui_session_book(writeros_ui *ui);
+void writeros_ui_toolbar_setup(writeros_ui *ui);
 void writeros_ui_refresh_navigation(writeros_ui *ui);
+void writeros_ui_refresh_pomodoro_buttons(writeros_ui *ui);
 bool writeros_ui_is_expanded(const writeros_ui *ui, const writeros_node *node);
 void writeros_ui_set_expanded(writeros_ui *ui, const writeros_node *node, bool expanded);
 void writeros_ui_set_all_expanded(writeros_ui *ui, bool expanded);
@@ -276,6 +303,8 @@ void writeros_ui_pomodoro_setup(writeros_ui *ui, lv_obj_t *status_bar);
 void writeros_ui_pomodoro_action(writeros_ui *ui, ui_action action);
 void writeros_ui_pomodoro_stop(writeros_ui *ui);
 void writeros_ui_console_shortcut_dialog(writeros_ui *ui);
+void writeros_ui_sharing_dialog(writeros_ui *ui);
+void writeros_ui_wifi_dialog(writeros_ui *ui);
 bool writeros_ui_console_key(writeros_ui *ui, writeros_key key, uint32_t modifiers);
 void writeros_ui_bell_reap(writeros_ui *ui);
 void writeros_ui_replace_close(writeros_ui *ui);

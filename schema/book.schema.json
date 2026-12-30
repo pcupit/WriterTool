@@ -15,7 +15,7 @@
       "const": "writeros-book"
     },
     "version": {
-      "const": 3
+      "const": 4
     },
     "project": {
       "$ref": "#/$defs/project"
@@ -39,10 +39,6 @@
       "type": "string",
       "format": "date-time"
     },
-    "contentFile": {
-      "type": "string",
-      "pattern": "^pages/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.md$"
-    },
     "synopsis": {
       "type": "string",
       "maxLength": 1024
@@ -50,10 +46,19 @@
     "editor": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["pageId", "cursor"],
+      "required": [
+        "pageId",
+        "cursor"
+      ],
       "properties": {
-        "pageId": {"$ref": "#/$defs/uuid"},
-        "cursor": {"type": "integer", "minimum": 0, "maximum": 65536}
+        "pageId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        }
       }
     },
     "project": {
@@ -79,7 +84,9 @@
         "modifiedUtc": {
           "$ref": "#/$defs/timestamp"
         },
-        "editor": {"$ref": "#/$defs/editor"},
+        "editor": {
+          "$ref": "#/$defs/editor"
+        },
         "children": {
           "type": "array",
           "items": {
@@ -104,7 +111,9 @@
         "type": {
           "const": "section"
         },
-        "synopsis": {"$ref": "#/$defs/synopsis"},
+        "synopsis": {
+          "$ref": "#/$defs/synopsis"
+        },
         "title": {
           "$ref": "#/$defs/nodeTitle"
         },
@@ -132,7 +141,9 @@
         "type": {
           "const": "chapter"
         },
-        "synopsis": {"$ref": "#/$defs/synopsis"},
+        "synopsis": {
+          "$ref": "#/$defs/synopsis"
+        },
         "title": {
           "$ref": "#/$defs/nodeTitle"
         },
@@ -151,7 +162,7 @@
         "id",
         "type",
         "title",
-        "contentFile",
+        "text",
         "children"
       ],
       "properties": {
@@ -161,16 +172,20 @@
         "type": {
           "const": "page"
         },
-        "synopsis": {"$ref": "#/$defs/synopsis"},
+        "synopsis": {
+          "$ref": "#/$defs/synopsis"
+        },
         "title": {
           "$ref": "#/$defs/nodeTitle"
-        },
-        "contentFile": {
-          "$ref": "#/$defs/contentFile"
         },
         "children": {
           "type": "array",
           "maxItems": 0
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 65536,
+          "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$"
         }
       }
     }

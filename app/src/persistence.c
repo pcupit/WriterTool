@@ -73,13 +73,12 @@ static void *persistence_fault_context;
 
 static int parse_node(const cJSON *json,
                       writeros_node *parent,
-                      bool legacy,
+                      unsigned int version,
                       size_t depth,
                       size_t *node_count,
                       const char *path,
                       writeros_node **out,
                       writeros_error *error);
-static int append_node_json(text_builder *builder, const writeros_node *node, size_t indent, writeros_error *error);
 static int read_regular_file(const char *path, char **bytes, size_t *length, writeros_error *error);
 static int atomic_write(const char *path,
                         const char *bytes,
@@ -237,7 +236,7 @@ static const char *legacy_name(writeros_node_type type, const char *title)
 
 static int parse_node(const cJSON *json,
                       writeros_node *parent,
-                      bool legacy,
+                      unsigned int version,
                       size_t depth,
                       size_t *node_count,
                       const char *path,
@@ -245,11 +244,13 @@ static int parse_node(const cJSON *json,
                       writeros_error *error)
 {
     static const char *const container_properties[] = {"id", "type", "title", "children", "synopsis"};
-    static const char *const page_properties[] = {"id", "type", "title", "contentFile", "children", "synopsis"};
+    static const char *const page_properties[] = {"id", "type", "title", "text", "children", "synopsis"};
+    static const char *const legacy_page_properties[] = {"id", "type", "title", "contentFile", "children", "synopsis"};
     const char *id;
     const char *type_text;
     const char *title;
     const char *content_file = NULL;
+    const char *text = NULL;
     const char *synopsis = NULL;
     const cJSON *children_json;
     writeros_node_type type;
@@ -283,17 +284,25 @@ static int parse_node(const cJSON *json,
                            "Unknown node type: %s", type_text);
         return -1;
     }
-    if(check_properties(json,
-                        type == WRITEROS_NODE_PAGE ? page_properties : container_properties,
-                        type == WRITEROS_NODE_PAGE && !legacy ? 6U : 5U, type == WRITEROS_NODE_PAGE ? 5U : 4U,
-                        path, error) != 0) return -1;
+    if(check_properties(json, type == WRITEROS_NODE_PAGE ?
+                        (version < WRITEROS_BOOK_VERSION ? legacy_page_properties : page_properties) : container_properties,
+                        type == WRITEROS_NODE_PAGE && version != 2U ? 6U : 5U,
+                        type == WRITEROS_NODE_PAGE ? 5U : 4U, path, error) != 0) return -1;
     id = required_string(json, "id", path, error);
     title = required_string(json, "title", path, error);
     children_json = required_item(json, "children", path, error);
     if(id == NULL || title == NULL || children_json == NULL) return -1;
-    if(type == WRITEROS_NODE_PAGE) {
+    if(!writeros_uuid_is_canonical_v4(id)) {
+        writeros_error_set(error, WRITEROS_ERROR_INVALID_UUID, path, 0, "Invalid Organizer UUID");
+        return -1;
+    }
+    if(type == WRITEROS_NODE_PAGE && version < WRITEROS_BOOK_VERSION) {
         content_file = required_string(json, "contentFile", path, error);
         if(content_file == NULL) return -1;
+    }
+    else if(type == WRITEROS_NODE_PAGE) {
+        text = required_string(json, "text", path, error);
+        if(text == NULL) return -1;
     }
     if(cJSON_GetObjectItemCaseSensitive(json, "synopsis") != NULL) {
         synopsis = required_string(json, "synopsis", path, error);
@@ -306,7 +315,7 @@ static int parse_node(const cJSON *json,
                            "Expected a JSON array");
         return -1;
     }
-    if((legacy || *title != '\0') &&
+    if((version == 2U || *title != '\0') &&
        writeros_title_check(title, NULL, &outer_whitespace, error, path) != 0) return -1;
     (void)outer_whitespace;
     node = calloc(1U, sizeof(*node));
@@ -316,11 +325,13 @@ static int parse_node(const cJSON *json,
     }
     (void)snprintf(node->id, sizeof(node->id), "%s", id);
     node->type = type;
-    node->title = writeros_string_duplicate(legacy ? legacy_name(type, title) : title);
+    node->title = writeros_string_duplicate(version == 2U ? legacy_name(type, title) : title);
     node->synopsis = synopsis != NULL ? writeros_string_duplicate(synopsis) : NULL;
     node->content_file = content_file != NULL ? writeros_string_duplicate(content_file) : NULL;
+    node->text = text != NULL ? writeros_string_duplicate(text) : NULL;
     node->parent = parent;
     if(node->title == NULL || (content_file != NULL && node->content_file == NULL) ||
+       (text != NULL && node->text == NULL) ||
        (synopsis != NULL && node->synopsis == NULL)) {
         writeros_error_set(error, WRITEROS_ERROR_OUT_OF_MEMORY, path, errno, "Unable to allocate node strings");
         goto failure;
@@ -336,7 +347,7 @@ static int parse_node(const cJSON *json,
             char child_path[256];
             writeros_node *parsed_child = NULL;
             (void)snprintf(child_path, sizeof(child_path), "%s.children[%zu]", path, index);
-            if(parse_node(child, node, legacy, depth + 1U, node_count, child_path, &parsed_child, error) != 0) goto failure;
+            if(parse_node(child, node, version, depth + 1U, node_count, child_path, &parsed_child, error) != 0) goto failure;
             if(type == WRITEROS_NODE_CHAPTER && parsed_child->type != WRITEROS_NODE_PAGE) {
                 writeros_node_destroy(parsed_child);
                 writeros_error_set(error, WRITEROS_ERROR_INVALID_NESTING, child_path, 0,
@@ -441,7 +452,8 @@ int writeros_book_parse(const char *json,
     }
     version_json = required_item(root, "version", "$", error);
     if(version_json == NULL || !cJSON_IsNumber(version_json) ||
-       (version_json->valuedouble != (double)WRITEROS_BOOK_VERSION && version_json->valuedouble != 2.0)) {
+       (version_json->valuedouble != (double)WRITEROS_BOOK_VERSION &&
+        version_json->valuedouble != 3.0 && version_json->valuedouble != 2.0)) {
         writeros_error_set(error, WRITEROS_ERROR_UNSUPPORTED_VERSION, "version", 0,
                            "WriterOS expects book format version %u", WRITEROS_BOOK_VERSION);
         goto cleanup;
@@ -454,6 +466,10 @@ int writeros_book_parse(const char *json,
     modified = required_string(project_json, "modifiedUtc", "project", error);
     children_json = required_item(project_json, "children", "project", error);
     if(id == NULL || title == NULL || created == NULL || modified == NULL || children_json == NULL) goto cleanup;
+    if(!writeros_uuid_is_canonical_v4(id)) {
+        writeros_error_set(error, WRITEROS_ERROR_INVALID_UUID, "project.id", 0, "Invalid book UUID");
+        goto cleanup;
+    }
     if(!cJSON_IsArray(children_json)) {
         writeros_error_set(error, WRITEROS_ERROR_INVALID_FORMAT, "project.children", 0,
                            "Expected a JSON array");
@@ -467,6 +483,7 @@ int writeros_book_parse(const char *json,
     }
     (void)snprintf(book->id, sizeof(book->id), "%s", id);
     book->version = WRITEROS_BOOK_VERSION;
+    book->legacy_storage = version_json->valueint < (int)WRITEROS_BOOK_VERSION;
     book->title = writeros_string_duplicate(title);
     book->created_utc = writeros_string_duplicate(created);
     book->modified_utc = writeros_string_duplicate(modified);
@@ -483,7 +500,8 @@ int writeros_book_parse(const char *json,
             char path[128];
             writeros_node *node = NULL;
             (void)snprintf(path, sizeof(path), "project.children[%zu]", index);
-            if(parse_node(child, NULL, version_json->valueint == 2, 1U, &node_count, path, &node, error) != 0) goto cleanup;
+            if(parse_node(child, NULL, (unsigned int)version_json->valueint,
+                          1U, &node_count, path, &node, error) != 0) goto cleanup;
             if(writeros_append_node(&book->children, &book->child_count, &book->child_capacity,
                                     node, NULL, error) != 0) {
                 writeros_node_destroy(node);
@@ -540,14 +558,18 @@ static int builder_reserve(text_builder *builder, size_t additional, writeros_er
     return 0;
 }
 
-static int builder_append(text_builder *builder, const char *text, writeros_error *error)
+static int builder_append_bytes(text_builder *builder, const char *text, size_t length, writeros_error *error)
 {
-    size_t length = strlen(text);
     if(builder_reserve(builder, length, error) != 0) return -1;
     memcpy(builder->data + builder->length, text, length);
     builder->length += length;
     builder->data[builder->length] = '\0';
     return 0;
+}
+
+static int builder_append(text_builder *builder, const char *text, writeros_error *error)
+{
+    return builder_append_bytes(builder, text, strlen(text), error);
 }
 
 static int builder_format(text_builder *builder, writeros_error *error, const char *format, ...)
@@ -581,7 +603,13 @@ static int builder_string(text_builder *builder, const char *value, writeros_err
 {
     static const char hex[] = "0123456789abcdef";
     if(builder_append(builder, "\"", error) != 0) return -1;
-    for(const unsigned char *cursor = (const unsigned char *)value; *cursor != 0U; ++cursor) {
+    const unsigned char *cursor = (const unsigned char *)value;
+    while(*cursor != 0U) {
+        const unsigned char *start = cursor;
+        while(*cursor >= 0x20U && *cursor != '"' && *cursor != '\\') ++cursor;
+        if(cursor != start &&
+           builder_append_bytes(builder, (const char *)start, (size_t)(cursor - start), error) != 0) return -1;
+        if(*cursor == 0U) break;
         char escaped[7];
         if(*cursor == '"' || *cursor == '\\') {
             escaped[0] = '\\';
@@ -597,15 +625,12 @@ static int builder_string(text_builder *builder, const char *value, writeros_err
             escaped[2] = '\0';
             if(builder_append(builder, escaped, error) != 0) return -1;
         }
-        else if(*cursor < 0x20U) {
+        else {
             escaped[0] = '\\'; escaped[1] = 'u'; escaped[2] = '0'; escaped[3] = '0';
             escaped[4] = hex[*cursor >> 4U]; escaped[5] = hex[*cursor & 0x0fU]; escaped[6] = '\0';
             if(builder_append(builder, escaped, error) != 0) return -1;
         }
-        else {
-            char byte[2] = {(char)*cursor, '\0'};
-            if(builder_append(builder, byte, error) != 0) return -1;
-        }
+        ++cursor;
     }
     return builder_append(builder, "\"", error);
 }
@@ -624,14 +649,27 @@ static int append_property(text_builder *builder,
     return 0;
 }
 
-static int append_node_json(text_builder *builder, const writeros_node *node, size_t indent, writeros_error *error)
+static int append_node_json(text_builder *builder, const writeros_node *node, size_t indent, bool metadata,
+                            writeros_error *error)
 {
+    if(metadata && node->type == WRITEROS_NODE_PAGE) {
+        return builder_indent(builder, indent, error) == 0 &&
+               builder_format(builder, error,
+                              "{\"id\":\"%s\",\"type\":\"page\",\"title\":\"\",\"text\":\"\",\"children\":[]}",
+                              node->id) == 0 ? 0 : -1;
+    }
     if(builder_indent(builder, indent, error) != 0 || builder_append(builder, "{\n", error) != 0) return -1;
     if(append_property(builder, indent + 1U, "id", node->id, true, error) != 0 ||
        append_property(builder, indent + 1U, "type", writeros_node_type_name(node->type), true, error) != 0 ||
        append_property(builder, indent + 1U, "title", node->title, true, error) != 0) return -1;
-    if(node->type == WRITEROS_NODE_PAGE &&
-       append_property(builder, indent + 1U, "contentFile", node->content_file, true, error) != 0) return -1;
+    if(node->type == WRITEROS_NODE_PAGE) {
+        if(node->text == NULL) {
+            writeros_error_set(error, WRITEROS_ERROR_INVALID_FORMAT, node->id, 0,
+                               "Load the legacy page content before saving this book");
+            return -1;
+        }
+        if(append_property(builder, indent + 1U, "text", node->text, true, error) != 0) return -1;
+    }
     if(node->synopsis != NULL &&
        append_property(builder, indent + 1U, "synopsis", node->synopsis, true, error) != 0) return -1;
     if(builder_indent(builder, indent + 1U, error) != 0 || builder_append(builder, "\"children\": ", error) != 0) return -1;
@@ -641,7 +679,7 @@ static int append_node_json(text_builder *builder, const writeros_node *node, si
     else {
         if(builder_append(builder, "[\n", error) != 0) return -1;
         for(size_t index = 0U; index < node->child_count; ++index) {
-            if(append_node_json(builder, node->children[index], indent + 2U, error) != 0) return -1;
+            if(append_node_json(builder, node->children[index], indent + 2U, metadata, error) != 0) return -1;
             if(builder_append(builder, index + 1U < node->child_count ? ",\n" : "\n", error) != 0) return -1;
         }
         if(builder_indent(builder, indent + 1U, error) != 0 || builder_append(builder, "]\n", error) != 0) return -1;
@@ -649,10 +687,8 @@ static int append_node_json(text_builder *builder, const writeros_node *node, si
     return builder_indent(builder, indent, error) == 0 && builder_append(builder, "}", error) == 0 ? 0 : -1;
 }
 
-int writeros_book_serialize(const writeros_book *book,
-                            char **json,
-                            size_t *length,
-                            writeros_error *error)
+static int serialize_book(const writeros_book *book, bool metadata, char **json, size_t *length,
+                          writeros_error *error)
 {
     text_builder builder = {0};
     if(json != NULL) *json = NULL;
@@ -679,7 +715,7 @@ int writeros_book_serialize(const writeros_book *book,
     else {
         if(builder_append(&builder, "[\n", error) != 0) goto failure;
         for(size_t index = 0U; index < book->child_count; ++index) {
-            if(append_node_json(&builder, book->children[index], 3U, error) != 0 ||
+            if(append_node_json(&builder, book->children[index], 3U, metadata, error) != 0 ||
                builder_append(&builder, index + 1U < book->child_count ? ",\n" : "\n", error) != 0) goto failure;
         }
         if(builder_append(&builder, "    ]\n", error) != 0) goto failure;
@@ -693,6 +729,16 @@ int writeros_book_serialize(const writeros_book *book,
 failure:
     free(builder.data);
     return -1;
+}
+
+int writeros_book_serialize(const writeros_book *book, char **json, size_t *length, writeros_error *error)
+{
+    return serialize_book(book, false, json, length, error);
+}
+
+int writeros_book_serialize_metadata(const writeros_book *book, char **json, size_t *length, writeros_error *error)
+{
+    return serialize_book(book, true, json, length, error);
 }
 
 static int split_path(const char *path,
@@ -1205,6 +1251,50 @@ int writeros_pages_directory(const char *book_path, char *path, size_t size, boo
     return 0;
 }
 
+/* Compare with the exact file loaded or last committed by this process. */
+static uint64_t storage_revision(const char *bytes, size_t length)
+{
+    uint64_t revision = UINT64_C(14695981039346656037);
+    for(size_t index = 0U; index < length; ++index) {
+        revision ^= (unsigned char)bytes[index];
+        revision *= UINT64_C(1099511628211);
+    }
+    return revision == 0U ? 1U : revision;
+}
+
+static int load_legacy_pages(writeros_node *node, const char *path, writeros_error *error)
+{
+    if(node->content_file != NULL) {
+        bool recovered;
+        if(writeros_document_load(path, node->content_file, &node->text, &recovered, error) != 0) return -1;
+        free(node->content_file);
+        node->content_file = NULL;
+    }
+    for(size_t index = 0U; index < node->child_count; ++index) {
+        if(load_legacy_pages(node->children[index], path, error) != 0) return -1;
+    }
+    return 0;
+}
+
+static int open_book_bytes(const char *path, const char *bytes, size_t length,
+                           writeros_book **out, writeros_error *error)
+{
+    writeros_book *book = NULL;
+    if(writeros_book_parse(bytes, length, &book, error) != 0) return -1;
+    if(book->legacy_storage) {
+        for(size_t index = 0U; index < book->child_count; ++index) {
+            if(load_legacy_pages(book->children[index], path, error) != 0) {
+                writeros_book_destroy(book);
+                return -1;
+            }
+        }
+        book->dirty = true;
+    }
+    book->storage_revision = storage_revision(bytes, length);
+    *out = book;
+    return 0;
+}
+
 int writeros_book_load(const char *path, writeros_book **out, writeros_error *error)
 {
     char *bytes;
@@ -1217,7 +1307,7 @@ int writeros_book_load(const char *path, writeros_book **out, writeros_error *er
         return -1;
     }
     if(read_regular_file(path, &bytes, &length, error) != 0) return -1;
-    result = writeros_book_parse(bytes, length, out, error);
+    result = open_book_bytes(path, bytes, length, out, error);
     free(bytes);
     return result;
 }
@@ -1241,6 +1331,13 @@ static int backup_path_for(const char *path, char *output, size_t size, writeros
         return -1;
     }
     return 0;
+}
+
+static int save_conflict(const char *path, writeros_error *error)
+{
+    writeros_error_set(error, WRITEROS_ERROR_NOT_ALLOWED, path, 0,
+                       "The book file changed outside WriterOS. Save stopped. Use Reload Book to open the external copy.");
+    return -1;
 }
 
 int writeros_book_save(writeros_book *book, const char *path, writeros_error *error)
@@ -1275,8 +1372,25 @@ int writeros_book_save(writeros_book *book, const char *path, writeros_error *er
     round_trip = NULL;
 
     if(stat(path, &status) == 0) {
-        if(read_regular_file(path, &existing_bytes, &existing_length, error) != 0 ||
-           writeros_book_parse(existing_bytes, existing_length, &existing, error) != 0) goto cleanup;
+        if(read_regular_file(path, &existing_bytes, &existing_length, error) != 0) goto cleanup;
+        if(book->storage_revision != 0U &&
+           storage_revision(existing_bytes, existing_length) != book->storage_revision) {
+            (void)save_conflict(path, error);
+            goto cleanup;
+        }
+        if(writeros_book_parse(existing_bytes, existing_length, &existing, error) != 0) goto cleanup;
+        if(existing->legacy_storage) {
+            char legacy[1800];
+            int used = snprintf(legacy, sizeof(legacy), "%s.legacy", path);
+            if(used < 0 || (size_t)used >= sizeof(legacy)) {
+                writeros_error_set(error, WRITEROS_ERROR_INVALID_ARGUMENT, path, ENAMETOOLONG, "Legacy backup path is too long");
+                goto cleanup;
+            }
+            if(reject_symlink(legacy, error) != 0) goto cleanup;
+            struct stat original;
+            if(stat(legacy, &original) != 0 &&
+               (errno != ENOENT || atomic_write(legacy, existing_bytes, existing_length, true, false, error) != 0)) goto cleanup;
+        }
         writeros_book_destroy(existing);
         existing = NULL;
         if(backup_path_for(path, backup, sizeof(backup), error) != 0 ||
@@ -1287,8 +1401,24 @@ int writeros_book_save(writeros_book *book, const char *path, writeros_error *er
                            "Unable to inspect existing book: %s", strerror(errno));
         goto cleanup;
     }
-    if(atomic_write(path, json, json_length, false, true, error) != 0) goto cleanup;
+    else if(book->storage_revision != 0U) {
+        (void)save_conflict(path, error);
+        goto cleanup;
+    }
+    if(atomic_write(path, json, json_length, false, true, error) != 0) {
+        /* A directory fsync can fail after rename. Keep the new revision for a retry. */
+        char *published = NULL;
+        size_t published_length;
+        if(read_regular_file(path, &published, &published_length, NULL) == 0 &&
+           published_length == json_length && memcmp(published, json, json_length) == 0) {
+            book->storage_revision = storage_revision(json, json_length);
+        }
+        free(published);
+        goto cleanup;
+    }
     book->dirty = false;
+    book->legacy_storage = false;
+    book->storage_revision = storage_revision(json, json_length);
     writeros_error_clear(error);
     result = 0;
 
@@ -1395,10 +1525,9 @@ int writeros_book_recover_backup(const char *path, writeros_book **out, writeros
         }
         goto cleanup;
     }
-    if(writeros_book_parse(bytes, length, &book, error) != 0 ||
+    if(open_book_bytes(path, bytes, length, &book, error) != 0 ||
        preserve_corrupt_primary(path, error) != 0 ||
        atomic_write(path, bytes, length, false, true, error) != 0) goto cleanup;
-    book->dirty = false;
     *out = book;
     book = NULL;
     result = 0;

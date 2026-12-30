@@ -28,6 +28,7 @@ char *writeros_session_apply(const writeros_session *session, writeros_session_s
 bool writeros_session_complete(writeros_session *session, writeros_session_step step,
                                const char *before, const char *after, uint32_t before_cursor, uint32_t after_cursor);
 void writeros_session_checkpoint(writeros_session *session, const char *page, bool discard);
+void writeros_session_checkpoint_all(writeros_session *session);
 char *writeros_session_recover(const writeros_session *session, const char *page, const char *text, uint32_t *cursor);
 
 #endif

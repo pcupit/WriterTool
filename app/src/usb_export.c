@@ -9,12 +9,19 @@
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <spawn.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/syscall.h>
+#include <sys/stat.h>
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+#ifndef WRITEROS_ARCHIVE_HELPER
+#define WRITEROS_ARCHIVE_HELPER "/usr/libexec/writeros-export-book"
+#endif
 
 extern char **environ;
 static const char *const extensions[] = {".md", ".html", ".docx", ".zip"};
@@ -27,10 +34,9 @@ bool writeros_export_filename(const char *name, writeros_export_format format)
            suffix != NULL && strcasecmp(suffix, extensions[format]) == 0;
 }
 
-static int archive_book(int source, int destination, writeros_export_format format)
+static int archive_book(int source, int destination, char *operation)
 {
-    char *const arguments[] = {"python3", "-I", "/usr/libexec/writeros-export-book",
-                               format == WRITEROS_EXPORT_WORD ? "docx" : "zip", NULL};
+    char *const arguments[] = {"python3", "-I", WRITEROS_ARCHIVE_HELPER, operation, NULL};
     posix_spawn_file_actions_t actions;
     int result = posix_spawn_file_actions_init(&actions);
     if(result != 0) return result;
@@ -77,8 +83,9 @@ static unsigned next_index(int directory_fd, const char *stem, const char *exten
     return 0U;
 }
 
-static int write_export(const writeros_book *book, const char *path, int output,
-                        writeros_export_format format, writeros_error *error)
+/* M15-05: Both archive formats read the same validated book JSON. */
+int writeros_export_to_fd(const writeros_book *book, const char *path, int output,
+                          writeros_export_format format, writeros_error *error)
 {
     if(format == WRITEROS_EXPORT_MARKDOWN || format == WRITEROS_EXPORT_HTML) {
         int duplicate = dup(output);
@@ -93,17 +100,66 @@ static int write_export(const writeros_book *book, const char *path, int output,
         int closed = fclose(stream);
         return result != 0 ? EIO : closed == 0 ? 0 : errno;
     }
-    char folder[WRITEROS_PROJECT_PATH];
-    int length = snprintf(folder, sizeof(folder), "%s", path);
-    if(length < 0 || (size_t)length >= sizeof(folder)) return ENAMETOOLONG;
-    char *slash = strrchr(folder, '/');
-    if(slash == NULL) (void)snprintf(folder, sizeof(folder), ".");
-    else if(slash == folder) folder[1] = '\0';
-    else *slash = '\0';
-    int source = open(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if(source < 0) return errno;
-    int result = archive_book(source, output, format);
-    (void)close(source);
+    char *json = NULL;
+    size_t length;
+    if(writeros_book_serialize(book, &json, &length, error) != 0) return EIO;
+    int source = memfd_create("writeros-book-export", MFD_CLOEXEC);
+    if(source < 0) {
+        free(json);
+        return errno;
+    }
+    FILE *manifest = fdopen(source, "w+b");
+    int result;
+    if(manifest == NULL) {
+        result = errno;
+        (void)close(source);
+    }
+    else {
+        result = fwrite(json, 1U, length, manifest) == length && fseek(manifest, 0L, SEEK_SET) == 0 ?
+                 archive_book(source, output, format == WRITEROS_EXPORT_WORD ? "docx" : "zip") : EIO;
+        (void)fclose(manifest);
+    }
+    free(json);
+    return result;
+}
+
+int writeros_import_zip_book(const char *path, writeros_book **out, writeros_error *error)
+{
+    *out = NULL;
+    struct stat status;
+    int source = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    FILE *temporary = NULL;
+    char *bytes = NULL;
+    int result = -1;
+    if(source < 0 || fstat(source, &status) != 0 || !S_ISREG(status.st_mode) ||
+       status.st_size > (off_t)WRITEROS_MAX_JSON_SIZE + 1024 * 1024) goto invalid;
+    int spool = memfd_create("writeros-book-import", MFD_CLOEXEC);
+    if(spool >= 0) {
+        temporary = fdopen(spool, "w+b");
+        if(temporary == NULL) (void)close(spool);
+    }
+    if(temporary == NULL || archive_book(source, fileno(temporary), "unzip") != 0 ||
+       fstat(fileno(temporary), &status) != 0 || status.st_size <= 0 ||
+       status.st_size > (off_t)WRITEROS_MAX_JSON_SIZE || fseek(temporary, 0L, SEEK_SET) != 0) goto invalid;
+    size_t length = (size_t)status.st_size;
+    bytes = malloc(length);
+    if(bytes == NULL || fread(bytes, 1U, length, temporary) != length) goto invalid;
+    if(writeros_book_parse(bytes, length, out, error) != 0) goto cleanup;
+    if((*out)->legacy_storage) {
+        writeros_book_destroy(*out);
+        *out = NULL;
+        goto invalid;
+    }
+    result = 0;
+    goto cleanup;
+
+invalid:
+    writeros_error_set(error, WRITEROS_ERROR_INVALID_FORMAT, path, 0,
+                       "Choose a WriterOS ZIP that contains one complete book.json");
+cleanup:
+    free(bytes);
+    if(temporary != NULL) (void)fclose(temporary);
+    if(source >= 0) (void)close(source);
     return result;
 }
 
@@ -161,7 +217,7 @@ int writeros_export_to_directory(const writeros_book *book, const char *book_pat
     (void)snprintf(temporary, sizeof(temporary), ".writeros-export-%s.tmp", uuid);
     int output = openat(directory, temporary, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     writeros_error_clear(error);
-    int failure = output < 0 ? errno : write_export(book, book_path, output, format, error);
+    int failure = output < 0 ? errno : writeros_export_to_fd(book, book_path, output, format, error);
     if(output >= 0) {
         if(failure == 0 && fsync(output) != 0) failure = errno;
         if(close(output) != 0 && failure == 0) failure = errno;

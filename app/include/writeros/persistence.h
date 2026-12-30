@@ -29,6 +29,7 @@ int writeros_book_serialize(const writeros_book *book,
                             char **json,
                             size_t *length,
                             writeros_error *error);
+int writeros_book_serialize_metadata(const writeros_book *book, char **json, size_t *length, writeros_error *error);
 int writeros_book_load(const char *path,
                        writeros_book **out,
                        writeros_error *error);

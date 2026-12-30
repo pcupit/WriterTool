@@ -1,5 +1,7 @@
 # WriterOS test plan
 
+See the [Milestone 15 checklist](docs/MILESTONE_15.md#thinkpad-11e-checklist) for sign-in, wired sharing, single-file books, and the current physical hardware checks.
+
 ## 1. Test principles
 
 - Test the model and persistence independently of LVGL.
@@ -301,3 +303,76 @@ Use the [ThinkPad 11e test checklist and results sheet](docs/MILESTONE_11.md#thi
 - Edit text on two pages. Verify green names for those pages and their ancestors. Double-click a word and cut or copy it. Undo and redo across both pages using **Edit** and the keyboard. In the Organizer, verify **Ctrl+Z** and **Ctrl+Y** still act on the structure.
 - In QEMU, restart the application within the same Linux boot and verify visit history, highlights, and text undo and redo. Boot the same image again and verify the session history resets while manuscript text persists.
 - Allow GRUB to boot the USB by default. Separately select the installer with a disposable internal QEMU disk attached, complete installation, boot that disk, and shut down cleanly.
+
+## Milestone 13
+
+Run `sh scripts/test-host.sh --ui` for the menu, toolbar, timer, and Organizer move regressions. In Windows QEMU, boot a disposable image in a visible window and check the guest's 1680 × 1050 mode. Repeat headless at 1280 × 720 when changing the launcher. The [Milestone 13 requirements](docs/MILESTONE_13.md) link each check to its implementation and test.
+
+## Milestone 14
+
+Run `sh scripts/test-host.sh --ui` for the real browser HTTP handlers, all four downloads, ZIP import, and the existing core and framebuffer tests. In QEMU without a network adapter, run the transfer test against the installed service over guest loopback. Then complete the [ThinkPad 11e hotspot checklist](docs/MILESTONE_14.md#thinkpad-11e-checklist) with a second device to verify Wi-Fi association, DHCP, and transfers over the air.
+
+## Milestone 15.1
+
+### WriterOS v15.1.0 on the ThinkPad 11e
+
+- Test date and ThinkPad model ____________________
+- Booted from USB or internal storage ____________________
+- Image filename or SHA-256 ____________________
+
+Record **Pass**, **Fail**, or **Not tested** for each check. For any issue, note what happened and how to reproduce it.
+
+#### Markdown round trip through Windows
+
+Use the network share on an internal installation for these checks.
+
+| Check | Result | Issues or notes |
+| --- | --- | --- |
+| Open a test book with several pages. Choose **File → Export as Markdown** and save to internal storage. | | |
+| In Windows, copy the `.md` file from **Exports** and open it in Notepad or another plain-text editor. Check for a JSON comment above each page, CRLF prose wrapping near 76 columns, and book JSON at the end. | | |
+| Edit a sentence on two pages, keeping the JSON comments in place, and save. If the editor trims trailing whitespace, turn that setting off for this file so WriterOS can recognise the generated wraps. | | |
+| Copy the edited file into **Incoming**. Close the current book in WriterOS, choose **Book → Import book**, and open the imported copy. Check both edits, the section and chapter hierarchy, page order, names, and summaries. | | |
+
+#### Colours after reboot
+
+| Check | Result | Issues or notes |
+| --- | --- | --- |
+| Open **Tools → Interface colours**. Try **Warm paper**, then choose **Night** and customise one background and one text colour. Save and verify the menus, Organizer, and page editor. | | |
+| Shut down and restart the ThinkPad. Sign in and open a different book. Check that the custom colours are still applied. | | |
+
+#### Both Markdown menus
+
+| Check | Result | Issues or notes |
+| --- | --- | --- |
+| Select a word and choose **Markdown → Bold** beside the page heading. Check that it becomes `**word**`. | | |
+| Select another word, right-click in the editor, and choose **Format Markdown → Italic**. Check that it becomes `*word*`. | | |
+| Press **Ctrl+Z** and **Ctrl+Y**. Check that the italic formatting is removed and restored. | | |
+| Select link text, choose **Link** from either Markdown menu, and replace the URL placeholder. Check that the resulting Markdown contains the selected text and the new URL. | | |
+
+#### USB boot
+
+| Check | Result | Issues or notes |
+| --- | --- | --- |
+| Let the USB boot by default and check that the internal installation option appears in GRUB. | | |
+
+### WriterOS v15.1.1 startup and NVMe boot entry repair
+
+The ThinkPad 11e photo from v15.1.0 showed the installer reach the internal boot-file stage and then fail to activate `Boot0000`. Record the current laptop model, drive name, and image version when running these checks.
+
+| Check | Result | Issues or notes |
+| --- | --- | --- |
+| Start WriterOS twice. Check that the vine starts from a screen edge and grows into a different shape each time, with smaller branching shoots, green leaves, and red and white flowers. Check that the title remains readable and the Books screen or editor appears after about 15 seconds. | | |
+| From the v15.1.1 USB, choose **Install WriterOS on the internal drive**, select the existing WriterOS NVMe drive, then enter `REPAIR` and the displayed drive name. Verify the installer reports the UEFI entry ready and the repair complete. | | |
+| Shut down, remove the USB, and start from the internal NVMe drive. Verify that the existing books and settings are present. | | |
+| Run repair a second time. Confirm it reports the same boot entry number and the firmware menu has no additional WriterOS entry for that partition. | | |
+| If testing a fresh installation separately, use a disposable virtual disk or an explicitly selected test drive with a backup. Verify the first install creates an entry and a reinstall reuses it. | | |
+
+### WriterOS v15.1.2 startup and colour setups
+
+| Check | Result | Issues or notes |
+| --- | --- | --- |
+| Boot a fresh USB image. Verify the password setup panel is centred and explains saved sign-in and sharing credentials. Enter mismatched passwords once, then set a valid password and verify it works on reboot. | | |
+| After sign-in, confirm the larger title fits inside the light panel. Watch a curved vine grow and flower inside it before the screen closes in about 10 seconds. When a branch reaches the title, it should stay visible across the lettering. | | |
+| Set `splashSeconds` to 4 in `settings.json` and restart. Confirm the flowers open before the four-second splash ends. | | |
+| From Books and from an open book, select **View → Interface colours**. Click a hex value, use the RGB sliders, and verify the hex value and swatch update. Create and save a named setup, then reopen it after a reboot. | | |
+| Change and save a built-in setup, restore its original colours and save again. Verify the restored values and confirm the custom setup is still available. | | |

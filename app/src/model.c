@@ -1,4 +1,5 @@
 #include "core_internal.h"
+#include "writeros/document.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -366,6 +367,7 @@ void writeros_node_destroy(writeros_node *node)
     free(node->title);
     free(node->synopsis);
     free(node->content_file);
+    free(node->text);
     free(node);
 }
 
@@ -443,11 +445,30 @@ writeros_node *writeros_node_create_known(writeros_node_type type,
             goto failure;
         }
     }
+    else if(type == WRITEROS_NODE_PAGE && writeros_page_set_text(node, "", error) != 0) goto failure;
     return node;
 
 failure:
     writeros_node_destroy(node);
     return NULL;
+}
+
+int writeros_page_set_text(writeros_node *page, const char *text, writeros_error *error)
+{
+    if(page == NULL || page->type != WRITEROS_NODE_PAGE || text == NULL ||
+       writeros_document_count(text, NULL, NULL) != 0) {
+        writeros_error_set(error, WRITEROS_ERROR_INVALID_FORMAT, "text", 0,
+                           "Page text must be UTF-8 and at most 64 KiB");
+        return -1;
+    }
+    char *copy = writeros_string_duplicate(text);
+    if(copy == NULL) {
+        writeros_error_set(error, WRITEROS_ERROR_OUT_OF_MEMORY, "text", errno, "Unable to copy page text");
+        return -1;
+    }
+    free(page->text);
+    page->text = copy;
+    return 0;
 }
 
 int writeros_reserve_nodes(writeros_node ***items, size_t *capacity, size_t required, writeros_error *error)
@@ -566,7 +587,6 @@ int writeros_book_add(writeros_book *book,
     size_t *count;
     size_t *capacity;
     writeros_node *node;
-    char content_file[64];
 
     if(created != NULL) *created = NULL;
     if(book == NULL || !writeros_can_add(book, selection, type)) {
@@ -581,16 +601,6 @@ int writeros_book_add(writeros_book *book,
     }
     node = writeros_node_create_known(type, NULL, title, NULL, error, "title");
     if(node == NULL) return -1;
-    if(type == WRITEROS_NODE_PAGE) {
-        (void)snprintf(content_file, sizeof(content_file), "pages/%s.md", node->id);
-        node->content_file = writeros_string_duplicate(content_file);
-        if(node->content_file == NULL) {
-            writeros_error_set(error, WRITEROS_ERROR_OUT_OF_MEMORY, "contentFile", errno,
-                               "Unable to allocate page content path");
-            writeros_node_destroy(node);
-            return -1;
-        }
-    }
 
     size_t section_index = book->child_count;
     if(type == WRITEROS_NODE_SECTION) {
