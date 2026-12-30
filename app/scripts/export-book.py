@@ -3,6 +3,7 @@
 import html
 import json
 import os
+import resource
 import shutil
 import stat
 import sys
@@ -16,37 +17,40 @@ XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
 INVALID_XML = {value: "\ufffd" for value in (*range(9), 11, 12, *range(14, 32), 0xFFFE, 0xFFFF)}
 
 
+MAX_BOOK_BYTES = 64 * 1024 * 1024
+
+
 def copy_book(output):
-    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
-        for folder, directories, files, parent in os.fwalk(".", dir_fd=3, follow_symlinks=False, onerror=fail):
-            directories.sort()
-            for name in directories:
-                if not stat.S_ISDIR(os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode):
-                    raise ValueError(f"Cannot archive a linked directory: {name}")
-            if folder != ".":
-                archive.mkdir(folder.removeprefix("./"))
-            for name in sorted(files):
-                if name.startswith(".tmp-"):
-                    continue
-                descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
-                with os.fdopen(descriptor, "rb") as source:
-                    if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
-                        raise ValueError(f"Cannot archive a special file: {name}")
-                    entry = os.path.join(folder, name).removeprefix("./")
-                    with archive.open(entry, "w", force_zip64=True) as target:
-                        shutil.copyfileobj(source, target)
+    with os.fdopen(os.dup(3), "rb") as source:
+        status = os.fstat(source.fileno())
+        if not stat.S_ISREG(status.st_mode) or status.st_size > MAX_BOOK_BYTES:
+            raise ValueError("Invalid book.json")
+        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+            with archive.open("book.json", "w") as target:
+                shutil.copyfileobj(source, target)
 
 
-def fail(error):
-    raise error
+def unpack_book(output):
+    # Keep malformed ZIP directory metadata within the import subprocess's memory budget.
+    memory_limit = 256 * 1024 * 1024
+    resource.setrlimit(resource.RLIMIT_AS, (memory_limit, memory_limit))
+    with os.fdopen(os.dup(3), "rb") as source:
+        with zipfile.ZipFile(source) as archive:
+            entries = archive.infolist()
+            if len(entries) != 1 or entries[0].filename != "book.json" or entries[0].file_size > MAX_BOOK_BYTES:
+                raise ValueError("A WriterOS ZIP must contain only book.json")
+            with archive.open(entries[0]) as manuscript:
+                shutil.copyfileobj(manuscript, output, length=128 * 1024)
+                if output.tell() != entries[0].file_size:
+                    raise ValueError("Invalid archived book size")
 
 
-def read_text(directory, name):
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-    with os.fdopen(os.open(name, flags, dir_fd=directory), encoding="utf-8") as source:
-        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
-            raise ValueError(f"Cannot read a special file: {name}")
-        return source.read()
+def read_book():
+    with os.fdopen(os.dup(3), encoding="utf-8") as source:
+        metadata = os.fstat(source.fileno())
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > MAX_BOOK_BYTES:
+            raise ValueError("Invalid book.json")
+        return json.loads(source.read(MAX_BOOK_BYTES + 1))["project"]
 
 
 def write_xml(stream, text):
@@ -84,55 +88,38 @@ def styles():
 
 
 def write_word(output):
-    book = json.loads(read_text(3, "book.json"))["project"]
-    pages_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    try:
-        pages = os.open("pages", pages_flags, dir_fd=3)
-    except FileNotFoundError:
-        pages = None
-    try:
-        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as document:
-            document.writestr("[Content_Types].xml", f'{XML_DECLARATION}<Types xmlns="{PACKAGE}/content-types">'
-                              f'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-                              f'<Override PartName="/word/document.xml" ContentType="{PART_TYPE}.document.main+xml"/>'
-                              f'<Override PartName="/word/styles.xml" ContentType="{PART_TYPE}.styles+xml"/></Types>')
-            document.writestr("_rels/.rels", relationships("word/document.xml", "officeDocument"))
-            document.writestr("word/_rels/document.xml.rels", relationships("styles.xml", "styles"))
-            document.writestr("word/styles.xml", styles())
-            with document.open("word/document.xml", "w", force_zip64=True) as stream:
-                write_xml(stream, f'{XML_DECLARATION}<w:document xmlns:w="{WORD}"><w:body>')
-                paragraph(stream, book["title"], "Title")
-                chapter_number = 0
-                page_number = 0
-                for section_number, section in enumerate(book["children"], start=1):
-                    heading(stream, "Section", section_number, section, "Heading1")
-                    for chapter in section["children"]:
-                        chapter_number += 1
-                        heading(stream, "Chapter", chapter_number, chapter, "Heading2")
-                        for page in chapter["children"]:
-                            page_number += 1
-                            heading(stream, "Page", page_number, page, "Heading3")
-                            if pages is None:
-                                continue
-                            name = page["contentFile"].removeprefix("pages/")
-                            if "/" in name or "\\" in name or name in ("", ".", ".."):
-                                raise ValueError("Invalid page path in book")
-                            for candidate in (name + ".draft", name):
-                                try:
-                                    text = read_text(pages, candidate)
-                                    break
-                                except FileNotFoundError:
-                                    text = ""
-                            for line in text.split("\n"):
-                                paragraph(stream, line)
-                write_xml(stream, "</w:body></w:document>")
-    finally:
-        if pages is not None:
-            os.close(pages)
-
+    book = read_book()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as document:
+        document.writestr("[Content_Types].xml", f'{XML_DECLARATION}<Types xmlns="{PACKAGE}/content-types">'
+                          f'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                          f'<Override PartName="/word/document.xml" ContentType="{PART_TYPE}.document.main+xml"/>'
+                          f'<Override PartName="/word/styles.xml" ContentType="{PART_TYPE}.styles+xml"/></Types>')
+        document.writestr("_rels/.rels", relationships("word/document.xml", "officeDocument"))
+        document.writestr("word/_rels/document.xml.rels", relationships("styles.xml", "styles"))
+        document.writestr("word/styles.xml", styles())
+        with document.open("word/document.xml", "w", force_zip64=True) as stream:
+            write_xml(stream, f'{XML_DECLARATION}<w:document xmlns:w="{WORD}"><w:body>')
+            paragraph(stream, book["title"], "Title")
+            chapter_number = 0
+            page_number = 0
+            for section_number, section in enumerate(book["children"], start=1):
+                heading(stream, "Section", section_number, section, "Heading1")
+                for chapter in section["children"]:
+                    chapter_number += 1
+                    heading(stream, "Chapter", chapter_number, chapter, "Heading2")
+                    for page in chapter["children"]:
+                        page_number += 1
+                        heading(stream, "Page", page_number, page, "Heading3")
+                        for line in page["text"].split("\n"):
+                            paragraph(stream, line)
+            write_xml(stream, "</w:body></w:document>")
 
 with os.fdopen(os.dup(1), "w+b") as destination:
     if sys.argv[1] == "docx":
         write_word(destination)
-    else:
+    elif sys.argv[1] == "zip":
         copy_book(destination)
+    elif sys.argv[1] == "unzip":
+        unpack_book(destination)
+    else:
+        raise ValueError("Unknown book archive operation")

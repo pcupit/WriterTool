@@ -117,7 +117,6 @@ static writeros_key map_writeros_key(uint32_t code)
         case KEY_Z: return WRITEROS_KEY_Z;
         case KEY_Y: return WRITEROS_KEY_Y;
         case KEY_U: return WRITEROS_KEY_U;
-        case KEY_M: return WRITEROS_KEY_M;
         case KEY_BACKSPACE: return WRITEROS_KEY_BACKSPACE;
         case KEY_F4: return WRITEROS_KEY_F4;
         case KEY_F5: return WRITEROS_KEY_F5;

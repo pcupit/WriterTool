@@ -115,7 +115,7 @@ static void text_confirm_event(lv_event_t *event)
         writeros_ui_page_insert(ui, (const char *)encoded);
         return;
     }
-    if(!writeros_ui_page_flush(ui, false)) return;
+    if(!writeros_ui_page_flush(ui)) return;
     snapshot = writeros_ui_structure_snapshot(ui);
     if(snapshot == NULL) return;
     if(ui->modal_action == UI_ACTION_RENAME) {
@@ -223,7 +223,7 @@ static void delete_confirm_event(lv_event_t *event)
     writeros_node *replacement = NULL;
     char *snapshot;
     if(lv_event_get_code(event) != LV_EVENT_CLICKED) return;
-    if(!writeros_ui_page_flush(ui, false)) return;
+    if(!writeros_ui_page_flush(ui)) return;
     snapshot = writeros_ui_structure_snapshot(ui);
     if(snapshot == NULL) return;
     if(writeros_book_delete(ui->book, ui->selection, &replacement, &error) != 0) {

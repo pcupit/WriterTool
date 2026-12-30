@@ -6,7 +6,7 @@ This project is in part an experiment in using Codex / AI to to create a useful 
 
 My hope is that this is a better (or at least more cost effective) tool than the dedicated hardware devices available, and is more usable from the perspective of lowering distraction than running a writing app on a full operating system. I think that many cheap second-hand laptops should be able to easily run this writing app and its linux host, I personally bought a Thinkpad 11e (~70 $AUS shipped in 2026).
 
-The OS boots into the app at the place where you were last editing (although I think it might need some security), there is no windowing, networking, apps or other distractions. It is possible to drop down into a bash shell if required, there is a structure editor and ways to export books in different formats and to copy to an external USB.  It can be run from USB or installed on the local hard drive.
+The OS boots into the app at the place where you were last editing (although I think it might need some security), and starts offline without a desktop. It is possible to drop down into a bash shell if required, there is a structure editor and ways to export books in different formats and to copy to an external USB.  It can be run from USB or installed on the local hard drive.
 
   
 
@@ -17,9 +17,10 @@ The OS boots into the app at the place where you were last editing (although I t
 ## What you can do
 
 - Work on several books and organise each into sections, chapters, and pages. Reorder or move items, select several at once, and add summaries.
-- Write in a plain-text editor with configurable fonts, word counts, Markdown preview, and page or book search and replace.
+- Write in a plain-text editor with configurable fonts and interface colours, word counts, Markdown formatting controls, and page or book search and replace.
 - Return to the saved page and caret. Use autosave, recoverable drafts, and per-book snapshots.
-- Export the open book as Markdown, HTML, Word (`.docx`), or a ZIP archive. Save to another USB drive or WriterOS storage.
+- Export the open book as Markdown, HTML, Word (`.docx`), or a ZIP archive. Edit WriterOS Markdown in a text editor and import it back as a book.
+- Sign in locally and optionally share files over Wi-Fi or Ethernet from an internal installation. [Network file sharing](docs/user-guide.md#transfer-files-over-wi-fi-or-ethernet)
 - Use a focus timer with a bell or open an offline Linux command shell.
 
 | Writing preferences | Export the open book |
@@ -31,7 +32,7 @@ The OS boots into the app at the place where you were last editing (although I t
 1. Download the `.img.xz` and checksum file from [GitHub Releases](../../releases/latest).
 2. Verify the checksum and extract the `.img`. Use an image writer to write it to a spare USB drive of **1 GB or larger**. **This erases the selected USB drive.** [Step-by-step instructions](docs/installation.md)
 3. Plug it into the laptop, open its one-time firmware boot menu, and choose the **UEFI** USB entry. Leave **Try WriterOS from USB** selected.
-4. Open the sample book or create one from **Book → Create**. Save with **Ctrl+S** and shut down from **File → Shut down** before removing the USB.
+4. Create a local password when prompted. Open the sample book or create one from **Book → Create**. Save with **Ctrl+S** and shut down from **File → Shut down** before removing the USB.
 
 The image targets **64-bit Intel or AMD PCs with 64-bit UEFI**. It uses an unsigned bootloader. USB use saves books back to the WriterOS USB. An optional internal installation erases the selected drive. Earlier builds ran on the Lenovo ThinkPad 11e. See the validation record for the current release. [Hardware and compatibility](docs/hardware-compatibility.md)
 

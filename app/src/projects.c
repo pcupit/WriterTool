@@ -201,78 +201,6 @@ int writeros_projects_list(const char *directory, writeros_project_entry **entri
     return -1;
 }
 
-static int copy_pages(writeros_node *node, const char *source, const char *destination, bool fresh,
-                      writeros_error *error)
-{
-    if(node->type == WRITEROS_NODE_PAGE) {
-        char *text;
-        bool recovered;
-        if(writeros_document_load(source, node->content_file, &text, &recovered, error) != 0) return -1;
-        if(fresh) {
-            char id[WRITEROS_UUID_STRING_SIZE];
-            if(writeros_uuid_generate(id, error) != 0) {
-                free(text);
-                return -1;
-            }
-            memcpy(node->content_file + 6U, id, sizeof(id) - 1U);
-        }
-        int result = 0;
-        if(text[0] != '\0') {
-#ifdef __linux__
-            char pages[WRITEROS_PROJECT_PATH];
-            char path[WRITEROS_PROJECT_PATH];
-            if(writeros_pages_directory(destination, pages, sizeof(pages), true, error) != 0 ||
-               join(path, pages, node->content_file + sizeof("pages/") - 1U, error) != 0) result = -1;
-            else result = writeros_file_write_staged(path, text, strlen(text), error);
-#else
-            result = writeros_document_save(destination, node->content_file, text, error);
-#endif
-        }
-        free(text);
-        return result;
-    }
-    for(size_t index = 0; index < node->child_count; ++index) {
-        if(copy_pages(node->children[index], source, destination, fresh, error) != 0) return -1;
-    }
-    return 0;
-}
-
-static int copy_project_pages(const writeros_book *book, const char *source, const char *manifest,
-                              const char *staging, bool fresh, writeros_error *error)
-{
-    int result = 0;
-#ifdef __linux__
-    int filesystem = open(staging, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if(filesystem < 0) {
-        writeros_error_set(error, WRITEROS_ERROR_IO, staging, errno, "Unable to open staged book: %s", strerror(errno));
-        return -1;
-    }
-#else
-    (void)staging;
-#endif
-    for(size_t index = 0U; result == 0 && index < book->child_count; ++index) {
-        result = copy_pages(book->children[index], source, manifest, fresh, error);
-    }
-#ifdef __linux__
-    if(result == 0 && syncfs(filesystem) != 0) {
-        writeros_error_set(error, WRITEROS_ERROR_DURABILITY, staging, errno,
-                           "Unable to flush staged book pages: %s", strerror(errno));
-        result = -1;
-    }
-    (void)close(filesystem);
-#endif
-    return result;
-}
-
-static void remove_staged_pages(const writeros_node *node, const char *directory)
-{
-    if(node->type == WRITEROS_NODE_PAGE) {
-        char page[WRITEROS_PROJECT_PATH];
-        if(join(page, directory, node->content_file, NULL) == 0) (void)remove(page);
-    }
-    for(size_t index = 0; index < node->child_count; ++index) remove_staged_pages(node->children[index], directory);
-}
-
 /* Preserve title spelling where NTFS and Windows Explorer permit it. */
 static void book_folder(const char *title, char name[WRITEROS_BOOK_FOLDER])
 {
@@ -297,7 +225,7 @@ static void book_folder(const char *title, char name[WRITEROS_BOOK_FOLDER])
     }
 }
 
-static int copy_book(const char *directory, const char *source_path, const writeros_book *source, bool named,
+static int copy_book(const char *directory, const writeros_book *source, bool named,
                      char path[WRITEROS_PROJECT_PATH], writeros_error *error)
 {
     char id[WRITEROS_UUID_STRING_SIZE];
@@ -335,15 +263,11 @@ static int copy_book(const char *directory, const char *source_path, const write
     if(parsed != 0) return -1;
     book->dirty = true;
     if(writeros_directory(temporary, true, true, error) != 0) goto done;
-    if(source_path != NULL && copy_project_pages(book, source_path, manifest, temporary, false, error) != 0) goto cleanup;
     if(writeros_book_save(book, manifest, error) != 0 || writeros_publish_new(temporary, bundle, error) != 0) goto cleanup;
     result = 0;
     goto done;
 
 cleanup:
-    for(size_t index = 0; index < book->child_count; ++index) remove_staged_pages(book->children[index], temporary);
-    char pages[WRITEROS_PROJECT_PATH];
-    if(join(pages, temporary, "pages", NULL) == 0) (void)remove_directory(pages);
     (void)remove(manifest);
     (void)remove_directory(temporary);
 done:
@@ -354,7 +278,8 @@ done:
 int writeros_project_copy(const char *directory, const char *source_path, const writeros_book *source,
                           char path[WRITEROS_PROJECT_PATH], writeros_error *error)
 {
-    return copy_book(directory, source_path, source, true, path, error);
+    (void)source_path;
+    return copy_book(directory, source, true, path, error);
 }
 
 int writeros_book_folder_rename(const char *path, const char *title, writeros_error *error)
@@ -389,13 +314,12 @@ int writeros_snapshot_save(const char *path, const writeros_book *book, writeros
 {
     char folder[WRITEROS_PROJECT_PATH], snapshot[WRITEROS_PROJECT_PATH];
     if(writeros_book_snapshots(path, true, folder, error) != 0) return -1;
-    return copy_book(folder, path, book, false, snapshot, error);
+    return copy_book(folder, book, false, snapshot, error);
 }
 
 int writeros_snapshot_restore(const char *path, const char *snapshot, const writeros_book *current,
                               writeros_book **restored, writeros_error *error)
 {
-    char folder[WRITEROS_PROJECT_PATH];
     writeros_book *book;
     *restored = NULL;
     if(writeros_book_load(snapshot, &book, error) != 0) return -1;
@@ -404,11 +328,10 @@ int writeros_snapshot_restore(const char *path, const char *snapshot, const writ
         writeros_book_destroy(book);
         return -1;
     }
-    /* Fresh content paths keep the previous on-disk book and drafts intact until
-       a single atomic manifest save publishes all restored pages together. */
     book->dirty = true;
-    if(writeros_book_set_title(book, current->title, error) != 0 || parent_folder(path, folder, error) != 0 ||
-       copy_project_pages(book, snapshot, path, folder, true, error) != 0 || writeros_book_save(book, path, error) != 0) {
+    book->storage_revision = current->storage_revision;
+    if(writeros_book_set_title(book, current->title, error) != 0 ||
+       writeros_book_save(book, path, error) != 0) {
         writeros_book_destroy(book);
         return -1;
     }

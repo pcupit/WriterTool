@@ -173,12 +173,40 @@ The open book's File menu offers Markdown, HTML, Word, and ZIP exports. Each for
 - Add multi-level text **Undo** and **Redo** to **Edit**. Keep one text-edit timeline per book and jump to the affected page when undoing or redoing an edit. Use **Ctrl+Z** and **Ctrl+Y**, matching the structure shortcuts and preserving their Organizer behavior.
 - A session lasts until Linux reboots. Keep each book's navigation history, text edit highlights, and text undo and redo history when switching books or restarting WriterOS within the same Linux boot.
 
+## Milestone 13 — toolbar and Organizer controls
+
+See the [Milestone 13 requirements and verification](docs/MILESTONE_13.md) for the toolbar groups, Organizer moves through Cut and Paste, aligned menu shortcuts, and the Windows QEMU display mode.
+
+## Milestone 14 — Wi-Fi hotspot and book transfers
+
+- **M14-01** Add a password-protected local Wi-Fi hotspot that the writer can start and stop. Keep ordinary startup offline and keep internet forwarding disabled. Verify hotspot operation on the ThinkPad 11e.
+- **M14-02** Serve a simple book transfer page on the hotspot. Offer Word (`.docx`), Markdown, HTML, and ZIP downloads from the same export code used by the WriterOS File menu. Test the transfers in QEMU and from a second device connected to the hotspot.
+- **M14-03** Accept WriterOS ZIP uploads through the same page and import each validated bundle as a separate book. [Milestone 14 requirements and verification](docs/MILESTONE_14.md)
+
+## Milestone 15 — preliminary requirements
+
+- **M15-01** Replace the Wi-Fi hotspot and Book Sharing website with wired file sharing on an internal installation. Obtain an IPv4 address from the local network's DHCP server. Offer authenticated SMB with read-only Books and Exports and writable Incoming.
+- **M15-02** Add a system-wide login for WriterOS.
+- **M15-03** Store each complete active book in one `book.json`, including every page's text. Keep the Organizer hierarchy, stable item IDs, and existing editing features. Convert existing books with a recoverable copy. Store each snapshot as a self-contained JSON revision. Load the active book once and keep lookups and saves responsive on large manuscripts. Preserve atomic saves and external change detection.
+- **M15-04** Make whole-book Markdown round-trip. Put JSON metadata at the top with the book and Organizer structure, item IDs, names, and summaries. Use page IDs in the Markdown body so edited text can be matched back to its pages and imported into a complete book JSON. Test that export and re-import preserve structure, metadata, and text.
+- **M15-05** Keep Word and HTML as reading exports without the JSON header. Export the complete current `book.json` as the single file in a ZIP archive.
+- **M15-06** Share over Ethernet or a saved Wi-Fi connection to an existing LAN. Show both connection states in the menu bar. Reuse the internal WriterOS UEFI boot entry on reinstall.
+- **M15-07** Place page JSON above its manuscript text and book JSON at the end of whole-book Markdown. Wrap prose for editing in an external text editor and import the edited result as a separate book.
+- **M15-08** Edit menu, Organizer, and page editor colours in Tools and persist them in global settings.
+- **M15-09** Apply common Markdown tags from the page heading and editor context menu with ordinary text undo and redo.
+- **M15-10** Fix UEFI registration on reinstall and repair the boot entry of an existing WriterOS drive without reinstalling. Verify creation, repair, and repeated installation on virtual NVMe.
+- **M15-11** Grow a different vine from a random screen edge at startup. Let branches, leaves, and red and white flowers develop over about 15 seconds before the writing interface appears.
+- **M15-12** Enlarge the title and splash panel, contain the vine within the panel, and scale the full growth sequence to a configurable duration of 10 seconds by default.
+- **M15-13** Manage interface colours through View, with a lighter green accent, RGB sliders, named setups, and restoration of built-in setups.
+- **M15-14** Explain sign-in and file-sharing credentials in a centred first-run password setup dialog.
+
 ## Deferred unless explicitly authorised
 
-- Wi-Fi, Bluetooth, browser, email, cloud sync, remote login, telemetry, analytics, or an app store.
+- General-purpose networking, Bluetooth, an on-device browser, email, cloud sync, remote login, telemetry, analytics, or an app store.
+- Document comparison, a graphical review screen, session change review, and merging edited Word or Markdown exports back into a book.
 - General desktop applications or arbitrary package installation.
 - Proprietary document formats as the canonical storage format.
 - Automatic updates over a network.
 - Destructive USB imaging from within WriterOS.
 
-If networking is ever proposed, treat it as a new threat-model/product decision, not an incremental convenience.
+Review the exposure and product scope of any future networking beyond local book transfers.

@@ -1,5 +1,6 @@
 #include "core_internal.h"
 #include "writeros/document.h"
+#include "writeros/document.h"
 #include "writeros/persistence.h"
 
 #include <ctype.h>
@@ -204,21 +205,28 @@ static int validate_node(const writeros_node *node,
         return -1;
     }
     if(node->type == WRITEROS_NODE_PAGE) {
-        (void)snprintf(property_path, sizeof(property_path), "%s.contentFile", path);
-        if(writeros_content_path_check(node->content_file, property_path, error) != 0) return -1;
-        if(remember_string(&context->content_paths, &context->content_count,
-                           &context->content_capacity, node->content_file,
-                           WRITEROS_ERROR_DUPLICATE_CONTENT_PATH, property_path,
-                           "content path", error) != 0) return -1;
+        if(node->content_file != NULL) {
+            (void)snprintf(property_path, sizeof(property_path), "%s.contentFile", path);
+            if(node->text != NULL || writeros_content_path_check(node->content_file, property_path, error) != 0 ||
+               remember_string(&context->content_paths, &context->content_count,
+                               &context->content_capacity, node->content_file,
+                               WRITEROS_ERROR_DUPLICATE_CONTENT_PATH, property_path,
+                               "content path", error) != 0) return -1;
+        }
+        else if(node->text == NULL || writeros_document_count(node->text, NULL, NULL) != 0) {
+            writeros_error_set(error, WRITEROS_ERROR_INVALID_FORMAT, path, 0,
+                               "Page text must be UTF-8 and at most 64 KiB");
+            return -1;
+        }
         if(node->child_count != 0U) {
             writeros_error_set(error, WRITEROS_ERROR_INVALID_NESTING, path, 0,
                                "Pages cannot contain child nodes");
             return -1;
         }
     }
-    else if(node->content_file != NULL) {
+    else if(node->content_file != NULL || node->text != NULL) {
         writeros_error_set(error, WRITEROS_ERROR_INVALID_NESTING, path, 0,
-                           "Only pages may have a contentFile");
+                           "Only pages may contain text");
         return -1;
     }
     if(node->synopsis != NULL && writeros_synopsis_check(node->synopsis, path, error) != 0) return -1;

@@ -59,20 +59,18 @@ def book_files():
         section["children"].append(chapter)
         for _ in range(PAGES_PER_CHAPTER):
             page_id = new_id()
-            filename = f"pages/{page_id}.md"
-            chapter["children"].append({"id": page_id, "type": "page", "title": "",
-                                        "contentFile": filename, "children": []})
             paragraphs = [" ".join(VOCABULARY[int(words.random() * len(VOCABULARY))]
                                    for _ in range(WORDS_PER_PARAGRAPH))
                           for _ in range(PARAGRAPHS_PER_PAGE)]
-            yield filename, ("\n\n".join(paragraphs) + "\n").encode("utf-8")
+            chapter["children"].append({"id": page_id, "type": "page", "title": "",
+                                        "text": "\n\n".join(paragraphs) + "\n", "children": []})
 
-    book = {"format": "writeros-book", "version": 3, "project": project}
+    book = {"format": "writeros-book", "version": 4, "project": project}
     yield "book.json", (json.dumps(book, indent=2) + "\n").encode("utf-8")
 
 
 def write_fixture(destination, files):
-    (destination / "pages").mkdir(parents=True, exist_ok=True)
+    destination.mkdir(parents=True, exist_ok=True)
     for filename, content in files:
         path = destination / filename
         try:
@@ -85,7 +83,7 @@ def write_fixture(destination, files):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("destination", type=Path, help="directory for book.json and pages")
+    parser.add_argument("destination", type=Path, help="directory for book.json")
     parser.add_argument("--archive", type=Path, help="optional new ZIP of the project")
     args = parser.parse_args()
     files = list(book_files())
@@ -94,7 +92,7 @@ def main():
         args.archive.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(args.archive, "x") as archive:
             for filename, content in files:
-                entry = zipfile.ZipInfo(f"{TITLE}/{filename}", ARCHIVE_TIMESTAMP)
+                entry = zipfile.ZipInfo(filename, ARCHIVE_TIMESTAMP)
                 archive.writestr(entry, content, compress_type=zipfile.ZIP_DEFLATED)
 
 

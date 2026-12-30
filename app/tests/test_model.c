@@ -49,8 +49,7 @@ static void test_add_policy(void)
     TEST_OK(writeros_book_add(book, chapter, WRITEROS_NODE_PAGE, NULL, &page, &error), error);
     TEST_CHECK(page->number == 6U && page->title[0] == '\0');
     TEST_CHECK(page->parent == chapter);
-    TEST_CHECK(strncmp(page->content_file, "pages/", 6U) == 0);
-    TEST_CHECK(strstr(page->content_file, page->id) != NULL);
+    TEST_CHECK(page->content_file == NULL && page->text[0] == '\0');
     TEST_ERROR(writeros_book_add(book, page, WRITEROS_NODE_PAGE, "Sibling", NULL, &error), WRITEROS_ERROR_NOT_ALLOWED, error);
     TEST_ERROR(writeros_book_add(book, chapter, WRITEROS_NODE_CHAPTER, "Sibling", NULL, &error), WRITEROS_ERROR_NOT_ALLOWED, error);
     TEST_ERROR(writeros_book_add(book, page, WRITEROS_NODE_CHAPTER, "Sibling", NULL, &error), WRITEROS_ERROR_NOT_ALLOWED, error);
@@ -77,21 +76,18 @@ static void test_rename_move_delete(void)
     writeros_node *page;
     writeros_node *selection = NULL;
     char id[WRITEROS_UUID_STRING_SIZE];
-    char *content;
     TEST_ASSERT(book != NULL);
     chapter = writeros_book_find(book, "d1b753d8-1180-46e3-88c3-ffce1d93a3e4");
     page = writeros_book_find(book, "c3ee1b21-f4ba-4d2c-8522-983cfbe67bb5");
     TEST_ASSERT(chapter != NULL && page != NULL);
     (void)snprintf(id, sizeof(id), "%s", page->id);
-    content = malloc(strlen(page->content_file) + 1U);
-    TEST_ASSERT(content != NULL);
-    (void)strcpy(content, page->content_file);
+    TEST_OK(writeros_page_set_text(page, "Keep after moving", &error), error);
     TEST_OK(writeros_book_rename(book, chapter, "  Renamed Arrival  ", &error), error);
     TEST_CHECK(strcmp(chapter->title, "Renamed Arrival") == 0);
     TEST_OK(writeros_book_rename(book, page, "First sight", &error), error);
     TEST_OK(writeros_book_set_synopsis(book, page, "A page summary", &error), error);
     TEST_CHECK(page->number == 1U && strcmp(page->title, "First sight") == 0);
-    TEST_CHECK(strcmp(page->id, id) == 0 && strcmp(page->content_file, content) == 0);
+    TEST_CHECK(strcmp(page->id, id) == 0 && strcmp(page->text, "Keep after moving") == 0);
     TEST_ERROR(writeros_book_move(book, page, -1, &error), WRITEROS_ERROR_BOUNDARY, error);
     TEST_OK(writeros_book_move(book, page, 1, &error), error);
     TEST_CHECK(chapter->children[1] == page && page->number == 2U &&
@@ -102,7 +98,6 @@ static void test_rename_move_delete(void)
     TEST_CHECK(writeros_book_find(book, id) == NULL);
     TEST_CHECK(writeros_book_node_count(book) == 7U);
     TEST_CHECK(selection != NULL);
-    free(content);
     writeros_book_destroy(book);
 }
 

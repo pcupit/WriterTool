@@ -92,7 +92,7 @@ static void finish(struct ui_replace_state *state, const char *error)
 {
     writeros_ui *ui = state->ui;
     char message[440];
-    (void)snprintf(message, sizeof(message), "%zu replacement%s saved%s%s", state->changed,
+    (void)snprintf(message, sizeof(message), "%zu replacement%s made%s%s", state->changed,
                    state->changed == 1U ? "" : "s", error == NULL ? "" : ". ", error == NULL ? "" : error);
     writeros_ui_close_modal(ui);
     writeros_ui_status(ui, message, error != NULL);
@@ -100,8 +100,10 @@ static void finish(struct ui_replace_state *state, const char *error)
 
 static int read_page(struct ui_replace_state *state, size_t index, char **text, writeros_error *error)
 {
-    bool recovered;
-    return writeros_document_load(state->ui->book_path, state->pages[index]->content_file, text, &recovered, error);
+    *text = writeros_string_duplicate(state->pages[index]->text);
+    if(*text != NULL) return 0;
+    writeros_error_set(error, WRITEROS_ERROR_OUT_OF_MEMORY, "text", 0, "Unable to copy page text");
+    return -1;
 }
 
 static void show_match(struct ui_replace_state *state)
@@ -122,7 +124,7 @@ static void show_match(struct ui_replace_state *state)
                    last == length ? "" : "...");
     char name[WRITEROS_NODE_LABEL_SIZE];
     writeros_node_label(state->pages[state->page], name);
-    lv_label_set_text_fmt(state->message, "%s\n\n%s\n\n%zu replacements saved", name, snippet, state->changed);
+    lv_label_set_text_fmt(state->message, "%s\n\n%s\n\n%zu replacements made", name, snippet, state->changed);
 }
 
 static void next_match(struct ui_replace_state *state)
@@ -154,9 +156,13 @@ static int save_replacement(writeros_ui *ui, const writeros_node *page, const ch
                             const char *after, writeros_error *error)
 {
     if(strcmp(before, after) == 0) return 0;
-    if(writeros_document_save(ui->book_path, page->content_file, after, error) != 0) return -1;
+    writeros_node *updated = writeros_book_find(ui->book, page->id);
+    if(writeros_page_set_text(updated, after, error) != 0) return -1;
     writeros_ui_record_text_edit(ui, page, before, after, 0U, 0U, false);
-    writeros_session_checkpoint(ui->session, page->id, false);
+    ui->book->dirty = true;
+    ++ui->structure_revision;
+    ui->last_structure_edit = lv_tick_get();
+    writeros_ui_update_save_state(ui, false);
     return 0;
 }
 
@@ -216,7 +222,7 @@ static void bulk_tick(lv_timer_t *timer)
         return;
     }
     ++state->page;
-    lv_label_set_text_fmt(state->message, "%zu of %zu pages checked\n%zu replacements saved",
+    lv_label_set_text_fmt(state->message, "%zu of %zu pages checked\n%zu replacements made",
                           state->page, state->pages_count, state->changed);
 }
 
@@ -245,7 +251,7 @@ static void start_replace(struct ui_replace_state *state, bool bulk, writeros_re
 {
     writeros_ui *ui = state->ui;
     writeros_error error;
-    if(!writeros_ui_page_flush(ui, true)) {
+    if(!writeros_ui_page_flush(ui)) {
         writeros_replace_destroy(engine);
         lv_label_set_text(state->message, "Save the open page before replacing text.");
         return;

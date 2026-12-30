@@ -21,6 +21,8 @@ void writeros_ui_bind_keyboard(writeros_ui *ui, lv_indev_t *keyboard);
 void writeros_ui_set_read_only(writeros_ui *ui, bool read_only);
 void writeros_ui_status(writeros_ui *ui, const char *message, bool error);
 void writeros_ui_enable_console(writeros_ui *ui);
+typedef bool (*writeros_network_fn)(char action, const char *ssid, const char *password);
+void writeros_ui_enable_network(writeros_ui *ui, writeros_network_fn request, bool internal);
 bool writeros_ui_take_console_request(writeros_ui *ui, const char **book_path);
 void writeros_ui_return_from_console(writeros_ui *ui, bool changed);
 

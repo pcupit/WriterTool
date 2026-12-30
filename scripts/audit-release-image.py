@@ -3,6 +3,7 @@
 
 import argparse
 import binascii
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -11,6 +12,33 @@ import struct
 import subprocess
 import sys
 import tempfile
+
+
+# Public, fixed test vectors from GnuTLS 3.8.13 lib/crypto-selftests-pk.c.
+GNUTLS_SELFTEST_KEYS = {
+    "5a09eb5df3674472eda0077d83cbccef72692c3d052ab393368ac57295439c58",
+    "7c4c63ee462e0e700cd9e29c8e0f730b3f1b484c4abdd83f1e69fcd477c061fa",
+    "91ea1699ff6b1a34b4a1d500a9c75a808441e47b9ea68da6fb0195e01ce1dc61",
+    "d039c8119a029ab9f9c83c04d67002d887b6bc6026c4264402ab27cdf24cf138",
+    "fed7079dd4491609e4c996e232f366ac434fa4cc9df19df363391d079d470964",
+}
+PRIVATE_KEY = re.compile(
+    rb"-----BEGIN ((?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY)-----\r?\n[A-Za-z0-9+/]{24}"
+)
+
+
+def has_unexpected_private_key(relative, payload):
+    for match in PRIVATE_KEY.finditer(payload):
+        if relative != "usr/lib/libgnutls.so.30.42.0":
+            return True
+        end_marker = b"-----END " + match[1] + b"-----"
+        end = payload.find(end_marker, match.end())
+        if end < 0:
+            return True
+        fingerprint = hashlib.sha256(payload[match.start():end + len(end_marker)]).hexdigest()
+        if fingerprint not in GNUTLS_SELFTEST_KEYS:
+            return True
+    return False
 
 
 def gpt(disk, lba):
@@ -127,7 +155,6 @@ def inspect_partitions(parts, work, markers, host_tools, kernel_extractor):
         if folder.is_dir() and not folder.is_symlink() and any(folder.iterdir()):
             raise ValueError(f"Unexpected contents in {name}")
     private_path = re.compile(r"(?:^|/)(?:\.ssh|\.bash_history|\.ash_history|\.python_history|\.netrc|\.git-credentials)(?:/|$)")
-    private_key = re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/]{24}")
     regular_files = 0
     for path in root.rglob("*"):
         relative = path.relative_to(root).as_posix()
@@ -137,7 +164,7 @@ def inspect_partitions(parts, work, markers, host_tools, kernel_extractor):
             continue
         regular_files += 1
         payload = path.read_bytes()
-        if private_key.search(payload) or any(marker in payload.lower() for marker in markers):
+        if has_unexpected_private_key(relative, payload) or any(marker in payload.lower() for marker in markers):
             raise ValueError(f"Private key or build identifier detected in {relative}")
     print(f"Inspected {regular_files} regular system files. All account password fields are locked.")
     project = Path(__file__).resolve().parents[1]

@@ -69,4 +69,6 @@ cmake --build "$build" --parallel
 ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
     ctest --test-dir "$build" --output-on-failure
 python3 "$repo/scripts/test-schema.py"
+python3 "$repo/app/tests/test_network.py"
+sh "$repo/app/tests/test_efi.sh"
 

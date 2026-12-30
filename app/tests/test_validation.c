@@ -70,20 +70,16 @@ static void test_round_trip(void)
 static void test_negative_documents(void)
 {
     expect_bad_replacement("\"writeros-book\"", "\"other\"", WRITEROS_ERROR_INVALID_FORMAT);
-    expect_bad_replacement("\"version\": 3", "\"version\": 4", WRITEROS_ERROR_UNSUPPORTED_VERSION);
-    expect_bad_replacement("\"version\": 3", "\"version\": 1", WRITEROS_ERROR_UNSUPPORTED_VERSION);
+    expect_bad_replacement("\"version\": 4", "\"version\": 5", WRITEROS_ERROR_UNSUPPORTED_VERSION);
+    expect_bad_replacement("\"version\": 4", "\"version\": 1", WRITEROS_ERROR_UNSUPPORTED_VERSION);
     expect_bad_replacement("\"title\": \"My Book\"", "\"title\": \"My Book\", \"extra\": true",
                            WRITEROS_ERROR_UNKNOWN_PROPERTY);
     expect_bad_replacement("2a5f8ee1-85c9-4d54-9cb2-6d9d0833a2a1",
                            "2A5F8EE1-85C9-4D54-9CB2-6D9D0833A2A1", WRITEROS_ERROR_INVALID_UUID);
     expect_bad_replacement("64d72356-cc02-4e28-9b98-2fb18d5a4c6a",
                            "c3ee1b21-f4ba-4d2c-8522-983cfbe67bb5", WRITEROS_ERROR_DUPLICATE_ID);
-    expect_bad_replacement("pages/64d72356-cc02-4e28-9b98-2fb18d5a4c6a.md",
-                           "pages/c3ee1b21-f4ba-4d2c-8522-983cfbe67bb5.md",
-                           WRITEROS_ERROR_DUPLICATE_CONTENT_PATH);
-    expect_bad_replacement("pages/c3ee1b21-f4ba-4d2c-8522-983cfbe67bb5.md",
-                           "../outside.md", WRITEROS_ERROR_UNSAFE_PATH);
-    expect_bad_replacement("\"children\": []", "\"children\": [{\"id\":\"11111111-1111-4111-8111-111111111111\",\"type\":\"page\",\"title\":\"bad\",\"contentFile\":\"pages/11111111-1111-4111-8111-111111111111.md\",\"children\":[]}]",
+    expect_bad_replacement("\"text\": \"\"", "\"text\": 3", WRITEROS_ERROR_INVALID_FORMAT);
+    expect_bad_replacement("\"children\": []", "\"children\": [{\"id\":\"11111111-1111-4111-8111-111111111111\",\"type\":\"page\",\"title\":\"bad\",\"text\":\"\",\"children\":[]}]",
                            WRITEROS_ERROR_INVALID_NESTING);
 }
 

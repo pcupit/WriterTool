@@ -21,8 +21,11 @@ typedef struct {
 } writeros_export_target;
 
 bool writeros_export_filename(const char *name, writeros_export_format format);
+int writeros_export_to_fd(const writeros_book *book, const char *path, int output,
+                          writeros_export_format format, writeros_error *error);
 int writeros_export_to_directory(const writeros_book *book, const char *book_path, int directory,
                                  writeros_export_format format, const writeros_export_target *replace,
                                  char name[WRITEROS_ARCHIVE_NAME], writeros_error *error);
+int writeros_import_zip_book(const char *path, writeros_book **out, writeros_error *error);
 
 #endif

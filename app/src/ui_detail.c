@@ -1,10 +1,11 @@
 #include "ui_internal.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { DRAFT_DELAY_MS = 400, DRAFT_MAX_DELAY_MS = 2000, SAVE_DELAY_MS = 1400,
+enum { SAVE_MAX_DELAY_MS = 2400, SAVE_DELAY_MS = 1400,
        SAVE_RETRY_MS = 5000, EDIT_GROUP_MS = 700 };
 extern const lv_font_t writeros_editor_18;
 
@@ -39,16 +40,14 @@ void writeros_ui_page_dispose(writeros_ui *ui)
     free(ui->page_text);
     ui->page_text = NULL;
     ui->editor = NULL;
+    ui->markdown_button = NULL;
     ui->editing_text = false;
     ui->preview = NULL;
     ui->page_count = NULL;
-    ui->page_file[0] = '\0';
+    ui->page_id[0] = '\0';
     ui->page_cursor = 0U;
     ui->selection_anchor = UINT32_MAX;
     ui->page_dirty = false;
-    ui->page_recovered = false;
-    ui->journal_pending = false;
-    ui->draft_failed = false;
     ui->last_save_failure = 0U;
     ui->grouping_edit = false;
 }
@@ -64,46 +63,33 @@ static void page_write_error(writeros_ui *ui, const char *destination, const wri
 
 static bool apply_page_write(writeros_ui *ui, const writeros_page_write_result *result)
 {
-    if(result->request.structure) {
-        if(ui->book == NULL) return false;
-        if(result->save_failed) {
-            ui->last_structure_failure = lv_tick_get();
-            page_write_error(ui, "Book autosave", &result->save_error);
-            return false;
-        }
-        ui->last_structure_failure = 0U;
-        char *modified = copy_text(result->modified_utc);
-        if(modified != NULL) {
-            free(ui->book->modified_utc);
-            ui->book->modified_utc = modified;
-        }
-        if(result->request.revision == ui->structure_revision) ui->book->dirty = false;
-        writeros_ui_update_save_state(ui, ui->last_save_failure != 0U || ui->draft_failed);
-        if(!ui->book->dirty && !ui->page_dirty) writeros_ui_status(ui, "Book autosaved", false);
-        return true;
-    }
-    /* New edits made during a write still need their own checkpoint and save. */
-    if(result->request.revision != ui->page_revision) return false;
-    if(result->request.checkpoint) {
-        ui->draft_failed = result->draft_failed;
-        if(result->draft_failed) page_write_error(ui, "Recovery draft", &result->draft_error);
-        else ui->journal_pending = false;
-    }
-    if(!result->request.commit) return !ui->draft_failed;
+    if(ui->book == NULL) return false;
+    if(result->storage_revision != 0U) ui->book->storage_revision = result->storage_revision;
     if(result->save_failed) {
-        ui->draft_failed = false;
         ui->last_save_failure = lv_tick_get();
-        page_write_error(ui, "Page save", &result->save_error);
+        if(result->save_error.code == WRITEROS_ERROR_NOT_ALLOWED) {
+            ui->read_only_before_conflict = ui->read_only;
+            ui->external_book_change = true;
+            ui->read_only = true;
+            if(ui->editor != NULL) lv_obj_add_state(ui->editor, LV_STATE_DISABLED);
+        }
+        page_write_error(ui, "Book save", &result->save_error);
         return false;
     }
-    if(ui->selection != NULL) writeros_session_checkpoint(ui->session, ui->selection->id, false);
-    ui->page_dirty = false;
-    ui->page_recovered = false;
-    ui->journal_pending = false;
-    ui->draft_failed = false;
+    ui->book->legacy_storage = false;
+    char *modified = copy_text(result->modified_utc);
+    if(modified != NULL) {
+        free(ui->book->modified_utc);
+        ui->book->modified_utc = modified;
+    }
+    if(result->request.structure_revision == ui->structure_revision) ui->book->dirty = false;
+    if(result->request.page && result->request.page_revision == ui->page_revision) {
+        writeros_session_checkpoint(ui->session, ui->page_id, false);
+        ui->page_dirty = false;
+    }
     ui->last_save_failure = 0U;
-    writeros_ui_update_save_state(ui, ui->last_structure_failure != 0U);
-    writeros_ui_status(ui, "Page saved", false);
+    writeros_ui_update_save_state(ui, false);
+    if(!ui->book->dirty && !ui->page_dirty) writeros_ui_status(ui, "Book autosaved", false);
     return true;
 }
 
@@ -121,32 +107,47 @@ void writeros_ui_page_wait(writeros_ui *ui)
     collect_page_write(ui, true);
 }
 
-static bool write_page(writeros_ui *ui, bool commit)
+static bool write_book(writeros_ui *ui)
 {
-    writeros_page_write request = {.revision = ui->page_revision,
-                                   .checkpoint = ui->journal_pending && !ui->draft_failed,
-                                   .commit = commit};
+    writeros_page_write request = {
+        .structure_revision = ui->structure_revision,
+        .page_revision = ui->page_revision,
+        .storage_revision = ui->book->storage_revision,
+        .page = ui->page_dirty
+    };
+    writeros_error error;
+    if(request.page) {
+        writeros_node *page = writeros_book_find(ui->book, ui->page_id);
+        if(writeros_page_set_text(page, ui->page_text, &error) != 0) {
+            page_write_error(ui, "Book save", &error);
+            return false;
+        }
+        memcpy(ui->book->open_page_id, ui->page_id, sizeof(ui->page_id));
+        ui->book->cursor = ui->editor == NULL ? ui->page_cursor : lv_textarea_get_cursor_pos(ui->editor);
+    }
+    char *snapshot = writeros_ui_structure_snapshot(ui);
+    if(snapshot == NULL) return false;
     if(ui->page_writer == NULL) {
         writeros_page_write_result result;
-        writeros_page_write_now(request, ui->book_path, ui->page_file, ui->page_text, &result);
+        writeros_page_write_now(request, ui->book_path, snapshot, &result);
+        free(snapshot);
         return apply_page_write(ui, &result);
     }
-    ui->page_write_pending = writeros_page_writer_submit(ui->page_writer, request, ui->book_path,
-                                                        ui->page_file, ui->page_text);
+    ui->page_write_pending = writeros_page_writer_submit(ui->page_writer, request, ui->book_path, snapshot);
     if(!ui->page_write_pending) {
+        free(snapshot);
         ui->last_save_failure = lv_tick_get();
-        writeros_ui_status(ui, "Unable to queue page save · retry with Ctrl+S", true);
+        writeros_ui_status(ui, "Unable to queue book save · retry with Ctrl+S", true);
         writeros_ui_update_save_state(ui, true);
     }
     return ui->page_write_pending;
 }
 
-bool writeros_ui_page_flush(writeros_ui *ui, bool commit_recovered)
+bool writeros_ui_page_flush(writeros_ui *ui)
 {
     writeros_ui_page_wait(ui);
-    if(ui->external_book_change) return true;
-    if(!ui->page_dirty || (ui->page_recovered && !commit_recovered)) return true;
-    if(!write_page(ui, true)) return false;
+    if(ui->external_book_change || !ui->page_dirty) return true;
+    if(!write_book(ui)) return false;
     writeros_ui_page_wait(ui);
     return !ui->page_dirty;
 }
@@ -156,39 +157,13 @@ void writeros_ui_page_timer(lv_timer_t *timer)
     writeros_ui *ui = lv_timer_get_user_data(timer);
     writeros_ui_bell_reap(ui);
     collect_page_write(ui, false);
-    uint32_t elapsed = lv_tick_elaps(ui->last_edit);
-    if(ui->page_write_pending || ui->read_only || ui->book == NULL) return;
-    if(ui->page_dirty && !ui->page_recovered &&
-       (ui->last_save_failure == 0U || lv_tick_elaps(ui->last_save_failure) >= SAVE_RETRY_MS)) {
-        if(elapsed >= SAVE_DELAY_MS) {
-            (void)write_page(ui, true);
-            return;
-        }
-        if(ui->journal_pending && !ui->draft_failed &&
-           (elapsed >= DRAFT_DELAY_MS || lv_tick_elaps(ui->journal_started) >= DRAFT_MAX_DELAY_MS)) {
-            (void)write_page(ui, false);
-            return;
-        }
-    }
-    if(ui->modal != NULL || !ui->book->dirty || lv_tick_elaps(ui->last_structure_edit) < SAVE_DELAY_MS ||
-       (ui->last_structure_failure != 0U && lv_tick_elaps(ui->last_structure_failure) < SAVE_RETRY_MS)) return;
-    char *snapshot = writeros_ui_structure_snapshot(ui);
-    if(snapshot != NULL) {
-        writeros_page_write request = {.revision = ui->structure_revision, .structure = true};
-        if(ui->page_writer == NULL) {
-            writeros_page_write_result result;
-            writeros_page_write_now(request, ui->book_path, "", snapshot, &result);
-            (void)apply_page_write(ui, &result);
-            free(snapshot);
-            return;
-        }
-        ui->page_write_pending = writeros_page_writer_submit(ui->page_writer, request, ui->book_path, "", snapshot);
-        free(snapshot);
-        if(ui->page_write_pending) return;
-        writeros_ui_status(ui, "Unable to queue book autosave", true);
-    }
-    ui->last_structure_failure = lv_tick_get();
-    writeros_ui_update_save_state(ui, true);
+    if(ui->page_write_pending || ui->read_only || ui->book == NULL ||
+       (ui->last_save_failure != 0U && lv_tick_elaps(ui->last_save_failure) < SAVE_RETRY_MS)) return;
+    bool page_due = ui->page_dirty && (lv_tick_elaps(ui->last_edit) >= SAVE_DELAY_MS ||
+                                      lv_tick_elaps(ui->page_dirty_since) >= SAVE_MAX_DELAY_MS);
+    bool structure_due = ui->modal == NULL && ui->book->dirty &&
+                         lv_tick_elaps(ui->last_structure_edit) >= SAVE_DELAY_MS;
+    if(page_due || structure_due) (void)write_book(ui);
 }
 
 static void update_count(writeros_ui *ui)
@@ -204,10 +179,8 @@ static void update_count(writeros_ui *ui)
 static void page_changed(writeros_ui *ui)
 {
     ++ui->page_revision;
+    if(!ui->page_dirty) ui->page_dirty_since = lv_tick_get();
     ui->page_dirty = true;
-    if(!ui->journal_pending) ui->journal_started = lv_tick_get();
-    ui->journal_pending = true;
-    ui->page_recovered = false;
     ui->last_edit = lv_tick_get();
     update_count(ui);
     writeros_ui_update_save_state(ui, ui->save_failed);
@@ -271,38 +244,38 @@ static void accept_text(writeros_ui *ui, char *text, uint32_t before, uint32_t a
     page_changed(ui);
 }
 
-void writeros_ui_page_insert(writeros_ui *ui, const char *text)
+static bool replace_range(writeros_ui *ui, uint32_t first, uint32_t last, const char *text, uint32_t after)
 {
-    uint32_t cursor;
-    uint32_t first;
-    uint32_t last;
-    size_t characters;
-    size_t prefix;
-    size_t suffix;
+    uint32_t cursor = lv_textarea_get_cursor_pos(ui->editor);
     size_t inserted = strlen(text);
-    size_t length;
-    char *updated;
-    if(ui->editor == NULL || ui->read_only || writeros_document_count(text, NULL, &characters) != 0) return;
-    cursor = lv_textarea_get_cursor_pos(ui->editor);
-    if(!text_range(ui, &first, &last)) first = last = cursor;
-    if(first == last && inserted == 0U) return;
-    prefix = byte_at(ui->page_text, first);
-    suffix = byte_at(ui->page_text, last);
-    length = prefix + inserted + strlen(ui->page_text + suffix);
+    if(first == last && inserted == 0U) return false;
+    size_t prefix = byte_at(ui->page_text, first);
+    size_t suffix = byte_at(ui->page_text, last);
+    size_t length = prefix + inserted + strlen(ui->page_text + suffix);
     if(length > WRITEROS_MAX_PAGE_BYTES) {
         writeros_ui_status(ui, "This page has reached the 64 KiB limit", true);
-        return;
+        return false;
     }
-    updated = malloc(length + 1U);
+    char *updated = malloc(length + 1U);
     if(updated == NULL) {
         writeros_ui_status(ui, "Unable to allocate page text", true);
-        return;
+        return false;
     }
     memcpy(updated, ui->page_text, prefix);
     memcpy(updated + prefix, text, inserted);
     memcpy(updated + prefix + inserted, ui->page_text + suffix, length - prefix - inserted + 1U);
-    set_editor_text(ui, updated, first + (uint32_t)characters);
-    accept_text(ui, updated, cursor, first + (uint32_t)characters, false);
+    set_editor_text(ui, updated, after);
+    accept_text(ui, updated, cursor, after, false);
+    return true;
+}
+
+void writeros_ui_page_insert(writeros_ui *ui, const char *text)
+{
+    size_t characters;
+    uint32_t first, last;
+    if(ui->editor == NULL || ui->read_only || writeros_document_count(text, NULL, &characters) != 0) return;
+    if(!text_range(ui, &first, &last)) first = last = lv_textarea_get_cursor_pos(ui->editor);
+    (void)replace_range(ui, first, last, text, first + (uint32_t)characters);
 }
 
 static uint32_t character_at_byte(const char *text, size_t offset)
@@ -312,6 +285,134 @@ static uint32_t character_at_byte(const char *text, size_t offset)
         if(((unsigned char)text[index] & 0xc0U) != 0x80U) ++position;
     }
     return position;
+}
+
+static size_t backtick_fence(const char *text, size_t length, size_t minimum)
+{
+    size_t fence = minimum, run = 0;
+    for(size_t index = 0U; index < length; ++index) {
+        run = text[index] == '`' ? run + 1U : 0U;
+        if(run >= fence) fence = run + 1U;
+    }
+    return fence;
+}
+
+static char *markdown_inline(ui_action action, const char *text, size_t length, size_t *opening)
+{
+    const char *before = action == UI_ACTION_MD_BOLD ? "**" : action == UI_ACTION_MD_ITALIC ? "*" : "[";
+    const char *after = action == UI_ACTION_MD_LINK ? "](url)" : before;
+    if(action == UI_ACTION_MD_CODE) {
+        size_t fence = backtick_fence(text, length, 1U);
+        bool pad = length != 0U && (text[0] == '`' || text[length - 1U] == '`' ||
+                                  (text[0] == ' ' && text[length - 1U] == ' '));
+        *opening = fence + (pad ? 1U : 0U);
+        char *code = malloc(length + *opening * 2U + 1U);
+        if(code == NULL) return NULL;
+        memset(code, '`', fence);
+        if(pad) code[fence] = ' ';
+        memcpy(code + *opening, text, length);
+        if(pad) code[*opening + length] = ' ';
+        memset(code + *opening + length + (pad ? 1U : 0U), '`', fence);
+        code[length + *opening * 2U] = '\0';
+        return code;
+    }
+    *opening = strlen(before);
+    size_t closing = strlen(after);
+    char *updated = malloc(*opening + length + closing + 1U);
+    if(updated == NULL) return NULL;
+    memcpy(updated, before, *opening);
+    memcpy(updated + *opening, text, length);
+    memcpy(updated + *opening + length, after, closing + 1U);
+    return updated;
+}
+
+static char *markdown_lines(ui_action action, const char *text, size_t length, size_t *opening)
+{
+    if(action == UI_ACTION_MD_CODE_BLOCK) {
+        size_t fence = backtick_fence(text, length, 3U);
+        *opening = fence + 1U;
+        char *updated = malloc(length + *opening * 2U + 1U);
+        if(updated == NULL) return NULL;
+        memset(updated, '`', fence);
+        updated[fence] = '\n';
+        memcpy(updated + *opening, text, length);
+        updated[*opening + length] = '\n';
+        memset(updated + *opening + length + 1U, '`', fence);
+        updated[length + *opening * 2U] = '\0';
+        return updated;
+    }
+    static const char *const prefixes[] = {"# ", "## ", "> ", "- ", "1. "};
+    const char *prefix = prefixes[action - UI_ACTION_MD_HEADING];
+    *opening = strlen(prefix);
+    size_t lines = 1U;
+    for(size_t index = 0U; index < length; ++index) if(text[index] == '\n') ++lines;
+    char *updated = malloc(length + *opening * lines + 1U);
+    if(updated == NULL) return NULL;
+    char *write = updated;
+    for(size_t index = 0U; index < lines; ++index) {
+        const char *newline = memchr(text, '\n', length);
+        size_t span = newline == NULL ? length : (size_t)(newline - text) + 1U;
+        memcpy(write, prefix, *opening);
+        write += *opening;
+        memcpy(write, text, span);
+        write += span;
+        text += span;
+        length -= span;
+    }
+    *write = '\0';
+    return updated;
+}
+
+void writeros_ui_markdown_format(writeros_ui *ui, ui_action action)
+{
+    if(ui->editor == NULL || ui->preview != NULL || ui->read_only) return;
+    uint32_t first, last;
+    bool selected = text_range(ui, &first, &last);
+    if(!selected) first = last = lv_textarea_get_cursor_pos(ui->editor);
+    size_t begin = byte_at(ui->page_text, first);
+    size_t end = byte_at(ui->page_text, last);
+    size_t opening;
+    char *formatted;
+    if(action >= UI_ACTION_MD_HEADING) {
+        /* Block tags belong at the beginning of each touched logical line. */
+        if(end > begin && ui->page_text[end - 1U] == '\n') --end;
+        while(begin > 0U && ui->page_text[begin - 1U] != '\n') --begin;
+        while(ui->page_text[end] != '\0' && ui->page_text[end] != '\n') ++end;
+        first = character_at_byte(ui->page_text, begin);
+        last = character_at_byte(ui->page_text, end);
+        formatted = markdown_lines(action, ui->page_text + begin, end - begin, &opening);
+    }
+    else formatted = markdown_inline(action, ui->page_text + begin, end - begin, &opening);
+    if(formatted == NULL) {
+        writeros_ui_status(ui, "Unable to format the selection", true);
+        return;
+    }
+    size_t characters;
+    if(writeros_document_count(formatted, NULL, &characters) != 0) {
+        writeros_ui_status(ui, "This page has reached the 64 KiB limit", true);
+        free(formatted);
+        return;
+    }
+    lv_group_focus_obj(ui->editor);
+    uint32_t after = first + (uint32_t)((selected || (action >= UI_ACTION_MD_HEADING && begin != end)) ?
+                                      characters : opening);
+    bool select_link = action == UI_ACTION_MD_LINK && selected;
+    if(select_link) after = last + 6U;
+    if(replace_range(ui, first, last, formatted, after) && select_link) {
+        lv_obj_t *label = lv_textarea_get_label(ui->editor);
+        ui->selection_anchor = after - 3U;
+        lv_label_set_text_selection_start(label, after - 3U);
+        lv_label_set_text_selection_end(label, after);
+        lv_obj_invalidate(label);
+    }
+    free(formatted);
+}
+
+static void markdown_button(lv_event_t *event)
+{
+    lv_area_t area;
+    lv_obj_get_coords(lv_event_get_current_target_obj(event), &area);
+    writeros_ui_open_markdown_menu(lv_event_get_user_data(event), area.x2 - 214, area.y2 + 1);
 }
 
 static void select_word(writeros_ui *ui)
@@ -557,6 +658,7 @@ void writeros_ui_toggle_preview(writeros_ui *ui)
         lv_obj_delete(ui->preview);
         ui->preview = NULL;
         lv_obj_set_hidden(ui->editor, false);
+        lv_obj_set_hidden(ui->markdown_button, false);
         lv_group_focus_obj(ui->editor);
         return;
     }
@@ -589,10 +691,12 @@ void writeros_ui_toggle_preview(writeros_ui *ui)
     lv_obj_set_style_text_font(label, writeros_ui_editor_font(ui), 0);
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
     lv_label_set_text(label, text);
+    writeros_ui_editor_colours(ui);
     free(text);
     bool rebuilding = ui->rebuilding_rows;
     ui->rebuilding_rows = true;
     lv_obj_set_hidden(ui->editor, true);
+    lv_obj_set_hidden(ui->markdown_button, true);
     ui->rebuilding_rows = rebuilding;
     ui->editing_text = false;
     writeros_ui_status(ui, "Preview · F4 returns to editing", false);
@@ -613,9 +717,8 @@ static void page_heading(writeros_ui *ui, const writeros_node *page)
 
 void writeros_ui_detail_rebuild(writeros_ui *ui)
 {
-    writeros_error error;
     writeros_node *node = ui->selection;
-    if(node != NULL && node->type == WRITEROS_NODE_PAGE && strcmp(node->content_file, ui->page_file) == 0) {
+    if(node != NULL && node->type == WRITEROS_NODE_PAGE && strcmp(node->id, ui->page_id) == 0) {
         page_heading(ui, node);
         return;
     }
@@ -636,12 +739,23 @@ void writeros_ui_detail_rebuild(writeros_ui *ui)
         lv_obj_set_height(ui->detail_parents, 24);
         lv_label_set_long_mode(ui->detail_parents, LV_LABEL_LONG_MODE_DOTS);
     }
-    ui->detail_title = lv_label_create(ui->detail);
-    lv_obj_set_style_text_font(ui->detail_title, &writeros_font_24, 0);
-    lv_obj_set_width(ui->detail_title, LV_PCT(100));
+    lv_obj_t *heading = ui->detail;
     if(page) {
-        lv_obj_set_height(ui->detail_title, 34);
+        heading = lv_obj_create(ui->detail);
+        lv_obj_remove_style_all(heading);
+        lv_obj_set_size(heading, LV_PCT(100), 34);
+        lv_obj_set_flex_flow(heading, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(heading, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    }
+    ui->detail_title = lv_label_create(heading);
+    lv_obj_set_style_text_font(ui->detail_title, &writeros_font_24, 0);
+    if(page) {
+        lv_obj_set_flex_grow(ui->detail_title, 1);
         lv_label_set_long_mode(ui->detail_title, LV_LABEL_LONG_MODE_DOTS);
+        ui->markdown_button = writeros_ui_modal_button(heading, "Markdown");
+        lv_obj_set_size(ui->markdown_button, 108, 30);
+        lv_obj_add_event_cb(ui->markdown_button, markdown_button, LV_EVENT_CLICKED, ui);
+        if(ui->read_only) lv_obj_add_state(ui->markdown_button, LV_STATE_DISABLED);
         ui->page_summary = lv_obj_create(ui->detail);
         lv_obj_remove_style_all(ui->page_summary);
         lv_obj_set_size(ui->page_summary, LV_PCT(100), LV_SIZE_CONTENT);
@@ -652,13 +766,14 @@ void writeros_ui_detail_rebuild(writeros_ui *ui)
         lv_obj_set_style_text_font(ui->page_summary_text, &writeros_editor_18, 0);
         page_heading(ui, node);
     }
-    else if(node != NULL) {
+    else lv_obj_set_width(ui->detail_title, LV_PCT(100));
+    if(!page && node != NULL) {
         char name[WRITEROS_NODE_LABEL_SIZE];
         writeros_node_label(node, name);
         lv_label_set_text(ui->detail_title, name);
     }
-    else lv_label_set_text(ui->detail_title, ui->book != NULL ?
-                          "Choose a page from the Organizer" : "Open a book from the Book menu");
+    else if(!page) lv_label_set_text(ui->detail_title, ui->book != NULL ?
+                                    "Choose a page from the Organizer" : "Open a book from the Book menu");
     if(node == NULL) return;
     if(!page) {
         lv_obj_t *label = lv_label_create(ui->detail);
@@ -675,11 +790,9 @@ void writeros_ui_detail_rebuild(writeros_ui *ui)
         }
         return;
     }
-    if(writeros_document_load(ui->book_path, node->content_file, &ui->page_text, &ui->page_recovered, &error) != 0) {
-        lv_obj_t *label = lv_label_create(ui->detail);
-        lv_obj_set_width(label, LV_PCT(100));
-        lv_label_set_text(label, error.message);
-        writeros_ui_show_error(ui, &error);
+    ui->page_text = copy_text(node->text);
+    if(ui->page_text == NULL) {
+        writeros_ui_status(ui, "Unable to allocate the page editor", true);
         return;
     }
     uint32_t recovered_cursor = 0U;
@@ -688,10 +801,10 @@ void writeros_ui_detail_rebuild(writeros_ui *ui)
     if(recovered != NULL) {
         free(ui->page_text);
         ui->page_text = recovered;
-        ui->page_recovered = false;
     }
-    (void)snprintf(ui->page_file, sizeof(ui->page_file), "%s", node->content_file);
+    (void)snprintf(ui->page_id, sizeof(ui->page_id), "%s", node->id);
     ui->editor = lv_textarea_create(ui->detail);
+    writeros_ui_editor_colours(ui);
     writeros_style_focusable(ui->editor);
     lv_obj_set_style_text_font(ui->editor, writeros_ui_editor_font(ui), 0);
     lv_obj_set_width(ui->editor, LV_PCT(100));
@@ -715,11 +828,6 @@ void writeros_ui_detail_rebuild(writeros_ui *ui)
     lv_obj_add_event_cb(ui->editor, textarea_event, LV_EVENT_FOCUSED, ui);
     lv_group_add_obj(ui->group, ui->editor);
     if(ui->read_only) lv_obj_add_state(ui->editor, LV_STATE_DISABLED);
-    if(ui->page_recovered) {
-        ui->page_dirty = true;
-        writeros_ui_status(ui, ui->read_only ? "Recovered page draft · data is read-only" :
-                           "Recovered page draft · Ctrl+S saves it", false);
-    }
     if(recovered != NULL) {
         page_changed(ui);
         writeros_ui_status(ui, "Recovered text from this boot session", false);

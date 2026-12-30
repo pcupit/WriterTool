@@ -4,12 +4,18 @@
 if writeros_boot_option writeros.install=1; then
     exec /usr/sbin/writeros-install </dev/tty1 >/dev/tty1 2>&1
 fi
+log=/dev/console
+[ -c /dev/ttyS0 ] && log=/dev/ttyS0
+# M15-02: Authenticate on the local VT before the broker starts the GUI or shell.
+echo "writeros-supervisor: waiting for local sign-in" >"$log"
+until /usr/bin/python3 -I /usr/libexec/writeros-login </dev/tty1 >/dev/tty1 2>&1; do
+    sleep 3
+done
 if ! writeros_boot_option writeros.recovery=1 && grep -q ' /data ntfs3 rw,' /proc/mounts; then
+    export WRITEROS_NETWORK=1
     /usr/sbin/writeros-usb &
 fi
 
-log=/dev/console
-[ -c /dev/ttyS0 ] && log=/dev/ttyS0
 failures=0
 session=/run/writeros-session
 if mkdir -p -m 0700 "$session" && chown writeros:writeros "$session"; then

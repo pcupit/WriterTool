@@ -8,6 +8,7 @@ param(
     [switch] $Headless,
     [switch] $Audio,
     [switch] $UsbBoot,
+    [switch] $Nvme,
     [string] $InstallTarget,
     [string] $SyncUsb,
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9-]{0,63}$')] [string] $QmpPipe
@@ -18,7 +19,7 @@ $repo = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
 $out = Join-Path $repo 'out'
 $useReleaseCopy = -not $Image
 if ($useReleaseCopy) {
-    $Image = Join-Path $out 'release\WriterOS-M12-x86_64-UEFI.img'
+    $Image = Join-Path $out 'release\WriterOS-M15-15.1.2-x86_64-UEFI.img'
     $UsbBoot = $true
 }
 
@@ -87,10 +88,14 @@ if ($useReleaseCopy) {
 $codeOption = $code.FullName.Replace(',', ',,')
 $varsOption = $vars.Replace(',', ',,')
 $imageOption = $bootImage.Replace(',', ',,')
-$display = 'gtk,zoom-to-fit=on'
+# M13-01: SDL preserves the guest mode when the Windows QEMU window opens.
+$display = 'sdl'
+$videoDevice = 'virtio-vga,xres=1680,yres=1050'
 $serial = 'stdio'
 if ($Headless) {
     $display = 'none'
+    # Keep the screen coordinates used by the headless QEMU tests.
+    $videoDevice = 'virtio-vga,xres=1280,yres=720'
     $serial = 'file:' + (Join-Path $state.FullName 'serial.log')
     Write-Output "QEMU state and serial output: $($state.FullName)"
 }
@@ -112,10 +117,16 @@ if ($UsbBoot) {
     $storage = @('-drive', "file=$imageOption,format=raw,if=none,id=writeros-system",
                  '-device', 'usb-storage,drive=writeros-system,removable=on,bootindex=1')
 }
+elseif ($Nvme) {
+    $storage = @('-drive', "file=$imageOption,format=raw,if=none,id=writeros-system",
+                 '-device', 'nvme,drive=writeros-system,serial=WRITEROS-NVME,bootindex=1')
+}
 if ($targetFile) {
     $targetOption = $targetFile.FullName.Replace(',', ',,')
+    $targetDevice = 'ide-hd,drive=writeros-install-target,bus=ide.0,bootindex=2'
+    if ($Nvme) { $targetDevice = 'nvme,drive=writeros-install-target,serial=WRITEROS-NVME,bootindex=2' }
     $storage += @('-drive', "file=$targetOption,format=raw,if=none,id=writeros-install-target",
-                  '-device', 'ide-hd,drive=writeros-install-target,bus=ide.0,bootindex=2')
+                  '-device', $targetDevice)
 }
 if ($syncFile) {
     $syncOption = $syncFile.FullName.Replace(',', ',,')
@@ -125,7 +136,7 @@ if ($syncFile) {
 & $qemu -machine 'q35,accel=tcg' -m 1024 -cpu max `
     -drive "if=pflash,format=raw,readonly=on,file=$codeOption" `
     -drive "if=pflash,format=raw,file=$varsOption" `
-    -vga none -device 'virtio-vga,xres=1280,yres=720' -display $display `
+    -vga none -device $videoDevice -display $display `
     -device qemu-xhci @storage -device usb-tablet -device usb-kbd -nic none -serial $serial @monitor @sound
 $qemuExit = $LASTEXITCODE
 

@@ -3,6 +3,9 @@
 #include "writeros/persistence.h"
 #include "writeros/replace.h"
 #include "core_internal.h"
+#ifdef __linux__
+#include "usb_export.h"
+#endif
 
 #include <errno.h>
 #include <stdlib.h>
@@ -72,9 +75,7 @@ static void switch_to(writeros_ui *ui, writeros_book *book, char *path)
     ui->external_book_change = false;
     writeros_clipboard_destroy(ui->organizer_clipboard);
     ui->organizer_clipboard = NULL;
-    ui->move_id[0] = '\0';
     ui->save_failed = false;
-    ui->last_structure_failure = 0U;
     free(ui->book_path);
     ui->book_path = path;
     ui->read_only = !ui->library_writable;
@@ -82,7 +83,7 @@ static void switch_to(writeros_ui *ui, writeros_book *book, char *path)
     ui->book = book;
     writeros_ui_session_book(ui);
     writeros_ui_restore_book(ui);
-    if(book != NULL && !ui->page_recovered) writeros_ui_status(ui, "Opened book", false);
+    if(book != NULL && !ui->page_dirty) writeros_ui_status(ui, "Opened book", false);
 }
 
 bool writeros_ui_close_book(writeros_ui *ui)
@@ -171,6 +172,8 @@ static void restore_confirmed(void *context)
         writeros_ui_show_error(ui, &error);
         return;
     }
+    /* Snapshot restoration supersedes edits still recorded in the boot recovery log. */
+    writeros_session_checkpoint_all(ui->session);
     switch_to(ui, restored, path);
     writeros_ui_status(ui, "Snapshot restored to this book", false);
 }
@@ -278,8 +281,8 @@ void writeros_ui_library_rebuild(writeros_ui *ui)
         lv_obj_set_size(row, LV_PCT(100), 34);
         lv_obj_set_style_shadow_width(row, 0, 0);
         lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-        lv_obj_set_style_text_color(row, lv_color_hex(0x222522), 0);
-        lv_obj_set_style_bg_color(row, lv_color_hex(0x315c4b), LV_STATE_USER_1);
+        lv_obj_set_style_text_color(row, lv_color_hex(ui->colours.rgb[WRITEROS_ORGANIZER_TEXT]), 0);
+        lv_obj_set_style_bg_color(row, lv_color_hex(WRITEROS_ACCENT), LV_STATE_USER_1);
         lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_USER_1);
         lv_obj_set_style_text_color(row, lv_color_hex(0xffffff), LV_STATE_USER_1);
         lv_obj_t *label = lv_obj_get_child(row, 0);
@@ -366,7 +369,7 @@ static void hit_selected(lv_event_t *event)
 {
     writeros_ui *ui = lv_event_get_user_data(event);
     writeros_node *node = lv_obj_get_user_data(lv_event_get_current_target_obj(event));
-    if(!writeros_ui_page_flush(ui, false)) return;
+    if(!writeros_ui_page_flush(ui)) return;
     writeros_ui_close_modal(ui);
     for(writeros_node *parent = node->parent; parent != NULL; parent = parent->parent) {
         writeros_ui_set_expanded(ui, parent, true);
@@ -391,7 +394,7 @@ static bool add_search_hit(const writeros_node *node, void *opaque)
 void writeros_ui_search_results(writeros_ui *ui, const writeros_node *scope, writeros_replace *pattern)
 {
     writeros_error error;
-    if(!writeros_ui_page_flush(ui, false)) return;
+    if(!writeros_ui_page_flush(ui)) return;
     lv_obj_t *panel = writeros_ui_modal_panel(ui, "Search results");
     search_context context = {.ui = ui, .list = scroll_list(panel), .count = 0U};
     if(writeros_search_scope(ui->book, scope, ui->book_path, ui->find_text, pattern, add_search_hit, &context, &error) != 0) {
@@ -442,7 +445,7 @@ static void import_page(writeros_ui *ui, const char *path)
     writeros_error error;
     writeros_node *page;
     char *text;
-    if(!writeros_ui_page_flush(ui, false)) return;
+    if(!writeros_ui_page_flush(ui)) return;
     if(writeros_import_markdown(path, &text, &error) != 0) {
         writeros_ui_status(ui, error.message, true);
         return;
@@ -459,7 +462,7 @@ static void import_page(writeros_ui *ui, const char *path)
         writeros_ui_status(ui, error.message, true);
         return;
     }
-    int result = writeros_document_save(ui->book_path, page->content_file, text, &error);
+    int result = writeros_page_set_text(page, text, &error);
     free(text);
     if(result != 0) {
         writeros_error ignored;
@@ -490,21 +493,24 @@ static bool browse_join(char path[WRITEROS_PROJECT_PATH], const char *folder, co
     return written >= 0 && (size_t)written < WRITEROS_PROJECT_PATH;
 }
 
-static bool import_extension(const char *name)
+static bool import_extension(const char *name, const char *suffix)
 {
-    char suffix[12];
     const char *extension = strrchr(name, '.');
-    if(extension == NULL || strlen(extension) >= sizeof(suffix)) return false;
-    for(size_t index = 0U; index <= strlen(extension); ++index) {
-        char c = extension[index];
-        suffix[index] = c >= 'A' && c <= 'Z' ? (char)(c + ('a' - 'A')) : c;
+    if(extension == NULL) return false;
+    for(; *extension != '\0' && *suffix != '\0'; ++extension, ++suffix) {
+        char c = *extension;
+        if((c >= 'A' && c <= 'Z' ? (char)(c + ('a' - 'A')) : c) != *suffix) return false;
     }
-    return strcmp(suffix, ".md") == 0 || strcmp(suffix, ".markdown") == 0 || strcmp(suffix, ".txt") == 0;
+    return *extension == *suffix;
 }
 
-static bool add_import_entry(import_entry **items, size_t *count, size_t *capacity, const char *name, bool folder)
+static bool add_import_entry(import_entry **items, size_t *count, size_t *capacity, const char *name, bool folder,
+                             bool book)
 {
-    if(strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || (!folder && !import_extension(name))) return true;
+    if(strcmp(name, ".") == 0 || strcmp(name, "..") == 0) return true;
+    if(!folder && !import_extension(name, ".md") && !import_extension(name, ".markdown") &&
+       (book ? !import_extension(name, ".json") && !import_extension(name, ".zip") :
+        !import_extension(name, ".txt"))) return true;
     if(*count == *capacity) {
         size_t capacity_new = *capacity == 0U ? 32U : *capacity * 2U;
         import_entry *resized = realloc(*items, capacity_new * sizeof(**items));
@@ -518,7 +524,7 @@ static bool add_import_entry(import_entry **items, size_t *count, size_t *capaci
     return true;
 }
 
-static bool browse_entries(const char *folder, import_entry **items, size_t *count)
+static bool browse_entries(const char *folder, import_entry **items, size_t *count, bool book)
 {
     size_t capacity = 0U;
     bool success = true;
@@ -529,7 +535,7 @@ static bool browse_entries(const char *folder, import_entry **items, size_t *cou
     intptr_t listing = _findfirst(path, &entry);
     if(listing == -1) return errno == ENOENT;
     do {
-        success = add_import_entry(items, count, &capacity, entry.name, (entry.attrib & _A_SUBDIR) != 0);
+        success = add_import_entry(items, count, &capacity, entry.name, (entry.attrib & _A_SUBDIR) != 0, book);
     } while(success && _findnext(listing, &entry) == 0);
     (void)_findclose(listing);
 #else
@@ -546,7 +552,7 @@ static bool browse_entries(const char *folder, import_entry **items, size_t *cou
         struct stat status;
         if(!browse_join(path, folder, entry->d_name) || lstat(path, &status) != 0) continue;
         if(S_ISDIR(status.st_mode) || S_ISREG(status.st_mode)) {
-            success = add_import_entry(items, count, &capacity, entry->d_name, S_ISDIR(status.st_mode));
+            success = add_import_entry(items, count, &capacity, entry->d_name, S_ISDIR(status.st_mode), book);
         }
     }
     (void)closedir(listing);
@@ -562,12 +568,50 @@ static int import_order(const void *left, const void *right)
     return strcmp(a->name, b->name);
 }
 
-static void import_browser(writeros_ui *ui, const char *folder);
+static void import_browser(writeros_ui *ui, const char *folder, bool book);
+
+static void import_book(writeros_ui *ui, const char *source)
+{
+    char library[WRITEROS_PROJECT_PATH], destination[WRITEROS_PROJECT_PATH];
+    if(!library_directory(ui, WRITEROS_BOOKS_DIRECTORY, true, library)) return;
+    writeros_book *book = NULL;
+    writeros_error error;
+    int result;
+#ifdef __linux__
+    if(import_extension(source, ".zip")) result = writeros_import_zip_book(source, &book, &error);
+    else
+#endif
+    if(import_extension(source, ".json")) {
+        char *bytes;
+        size_t length;
+        result = writeros_file_read(source, WRITEROS_MAX_JSON_SIZE, &bytes, &length, &error);
+        if(result == 0) {
+            result = writeros_book_parse(bytes, length, &book, &error);
+            free(bytes);
+        }
+    }
+    else result = writeros_import_markdown_book(source, &book, &error);
+    if(result == 0 && book->legacy_storage) {
+        writeros_error_set(&error, WRITEROS_ERROR_INVALID_FORMAT, source, 0, "Choose a complete WriterOS v4 book");
+        result = -1;
+    }
+    if(result == 0) result = writeros_uuid_generate(book->id, &error);
+    if(result == 0) result = writeros_project_copy(library, NULL, book, destination, &error);
+    writeros_book_destroy(book);
+    if(result != 0) {
+        writeros_ui_show_error(ui, &error);
+        return;
+    }
+    open_project(ui, UI_ACTION_OPEN_PROJECT, destination);
+    writeros_ui_status(ui, "Imported as a separate book", false);
+}
 
 static void open_import_path(writeros_ui *ui, const char *path)
 {
     writeros_error error;
-    if(writeros_directory(path, false, false, &error) == 0) import_browser(ui, path);
+    bool book = ui->modal_action == UI_ACTION_IMPORT_BOOK;
+    if(writeros_directory(path, false, false, &error) == 0) import_browser(ui, path, book);
+    else if(book) import_book(ui, path);
     else import_page(ui, path);
 }
 
@@ -597,7 +641,7 @@ static void browse_up(lv_event_t *event)
     if(slash == NULL) return;
     if(slash == path || (slash == path + 2 && path[1] == ':')) ++slash;
     *slash = '\0';
-    import_browser(ui, path);
+    import_browser(ui, path, ui->modal_action == UI_ACTION_IMPORT_BOOK);
 }
 
 static void browse_choice(lv_event_t *event)
@@ -614,14 +658,14 @@ static void free_browse_path(lv_event_t *event)
     free(lv_obj_get_user_data(lv_event_get_current_target_obj(event)));
 }
 
-static void import_browser(writeros_ui *ui, const char *folder)
+static void import_browser(writeros_ui *ui, const char *folder, bool book)
 {
     size_t length = strlen(folder);
     while(length > 1U && folder[length - 1U] == '/' && folder[length - 2U] != ':') --length;
     (void)snprintf(ui->pending_value, sizeof(ui->pending_value), "%.*s", (int)length, folder);
-    lv_obj_t *panel = writeros_ui_modal_panel(ui, "Import Markdown page");
+    lv_obj_t *panel = writeros_ui_modal_panel(ui, book ? "Import book" : "Import Markdown page");
     lv_obj_set_width(panel, 640);
-    ui->modal_action = UI_ACTION_IMPORT_PAGE;
+    ui->modal_action = book ? UI_ACTION_IMPORT_BOOK : UI_ACTION_IMPORT_PAGE;
     lv_obj_t *caption = lv_label_create(panel);
     lv_label_set_text(caption, "Folder or file path");
     ui->modal_input = lv_textarea_create(panel);
@@ -639,7 +683,7 @@ static void import_browser(writeros_ui *ui, const char *folder)
 
     import_entry *items = NULL;
     size_t count = 0U;
-    bool success = browse_entries(ui->pending_value, &items, &count);
+    bool success = browse_entries(ui->pending_value, &items, &count, book);
     if(count > 1U) qsort(items, count, sizeof(*items), import_order);
     lv_obj_t *list = scroll_list(panel);
     for(size_t index = 0U; index < count; ++index) {
@@ -781,11 +825,11 @@ void writeros_ui_project_action(writeros_ui *ui, ui_action action)
     writeros_error error;
     bool library_action = action == UI_ACTION_OPEN_PROJECT || action == UI_ACTION_NEW_PROJECT ||
                           action == UI_ACTION_TEMPLATE_PROJECT || action == UI_ACTION_RENAME_PROJECT ||
-                          action == UI_ACTION_ARCHIVE_PROJECT;
+                          action == UI_ACTION_ARCHIVE_PROJECT || action == UI_ACTION_IMPORT_BOOK;
     if((library_action && ui->book != NULL) || (ui->book == NULL && !library_action && action != UI_ACTION_POWER)) return;
     if(!ui->library_writable && (action == UI_ACTION_NEW_PROJECT || action == UI_ACTION_TEMPLATE_PROJECT ||
        action == UI_ACTION_RENAME_PROJECT || action == UI_ACTION_ARCHIVE_PROJECT ||
-       action == UI_ACTION_HISTORY)) return;
+       action == UI_ACTION_HISTORY || action == UI_ACTION_IMPORT_BOOK)) return;
     if(ui->read_only && (action == UI_ACTION_IMPORT_PAGE || action == UI_ACTION_SNAPSHOT)) return;
     switch(action) {
         case UI_ACTION_OPEN_PROJECT:
@@ -837,7 +881,10 @@ void writeros_ui_project_action(writeros_ui *ui, ui_action action)
                 writeros_ui_status(ui, "Select a chapter first", true);
                 return;
             }
-            import_browser(ui, ui->data_root != NULL ? ui->data_root : "/");
+            import_browser(ui, ui->data_root != NULL ? ui->data_root : "/", false);
+            break;
+        case UI_ACTION_IMPORT_BOOK:
+            if(library_directory(ui, "Incoming", true, initial)) import_browser(ui, initial, true);
             break;
         case UI_ACTION_SEARCH:
         case UI_ACTION_REPLACE:
